@@ -35,8 +35,7 @@ const WORD_ICON_SVG = `
 </svg>
 `;
 
-const CHEVRON_DOWN_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
-const SETTINGS_ICON_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
+const SETTINGS_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
 
 const SVG_CHECK_BLANK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>`;
 const SVG_CHECK_TICK  = `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>`;
@@ -1361,7 +1360,7 @@ function addCustomStyles() {
     style.textContent = `
         main#main { transition: padding-right 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); }
         body.selection-active main#main { padding-right: 240px !important; }
-        #global-export-bar { transition: left 0.6s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease; }
+        #global-export-bar { transition: left 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); }
         body.selection-active #global-export-bar { left: calc(50% - 120px) !important; }
         body.selection-active .composer-parent { padding-right: 0 !important; max-width: 100% !important; }
 
@@ -1486,43 +1485,8 @@ function addCustomStyles() {
         .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 2px; bottom: 2px; background-color: #000; transition: .3s; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
         input:checked + .slider { background-color: #10a37f; border-color: #10a37f; }
         input:checked + .slider:before { transform: translateX(16px); background-color: #fff; }
-        #global-export-bar { 
-            position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 9999;
-            display: flex; align-items: center; background-color: var(--ex-bar-bg); 
-            border: 1px solid var(--ex-border-color); color: var(--ex-bar-text); 
-            border-radius: 9999px; padding: 3px 6px; box-shadow: 0 4px 15px rgba(0,0,0,0.25);
-            opacity: 0.25; transition: left 0.6s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease;
-        }
-        #global-export-bar:hover, #global-export-bar:focus-within, #global-export-bar.exporting, #global-export-bar.active { opacity: 1; }
+        #global-export-bar { background-color: var(--ex-bar-bg); border: 1px solid var(--ex-border-color); color: var(--ex-bar-text); }
         #global-export-bar span, #global-export-bar button { color: var(--ex-bar-text); }
-        .capsule-btn { 
-            display: flex; align-items: center; gap: 6px; padding: 5px 12px; border: none; 
-            background: transparent; color: var(--ex-bar-text); font-size: 13px; font-weight: 600; 
-            cursor: pointer; border-radius: 9999px; transition: background-color 0.2s; line-height: 1;
-        }
-        .capsule-btn span { line-height: 1; display: inline-block; }
-        .capsule-btn svg, .capsule-btn img, .capsule-btn .anim-target { 
-            display: block; flex-shrink: 0; transform: translateY(1px); 
-        }
-        .capsule-btn:hover { background-color: var(--ex-clear-hover); }
-        .capsule-divider { width: 1px; height: 18px; background-color: var(--ex-border-color); opacity: 0.6; margin: 0 2px; align-self: center; }
-        
-        .export-dropdown-popup { 
-            position: absolute; top: calc(100% + 8px); left: 0; min-width: 200px; 
-            background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); 
-            border-radius: 10px; padding: 6px; box-shadow: 0 8px 25px rgba(0,0,0,0.25); 
-            display: none; flex-direction: column; gap: 2px; z-index: 1000; 
-        }
-        .export-dropdown-popup.show { display: flex; }
-        .export-menu-item { 
-            display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px; 
-            border: none; background: transparent; color: var(--ex-text-color); font-size: 13px; 
-            font-weight: 500; cursor: pointer; transition: background-color 0.15s; text-align: left; width: 100%; box-sizing: border-box; 
-        }
-        .export-menu-item:hover { background-color: var(--ex-item-bg); }
-        .export-menu-item.select-row { justify-content: space-between; cursor: default; }
-        .export-menu-item.select-row:hover { background-color: transparent; }
-        .dropdown-menu-divider { height: 1px; background-color: var(--ex-border-color); margin: 4px 0; opacity: 0.5; }
         .anim-target { transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease; }
         .settings-popup { position: absolute; top: 110%; right: 0; background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 8px; padding: 12px; width: 240px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); display: none; z-index: 1000; }
         .settings-popup.show { display: block; }
@@ -1742,35 +1706,24 @@ function addGlobalButtons() {
     // --------------------------
 
     globalContainer.innerHTML = `
-        <div style="position:relative;">
-            <button id="global-export-dropdown-btn" class="capsule-btn" title="Export Options">
-                <span>Export</span>
-                <div id="capsule-export-status-target" class="anim-target capsule-status-target" style="width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;">
-                    ${CHEVRON_DOWN_SVG}
-                </div>
-            </button>
-            <div id="global-export-dropdown-menu" class="export-dropdown-popup">
-                <button class="export-menu-item global-btn-word" title="Export Full Chat to DOCX">
-                    <div style="width:20px; height:20px; display:flex; align-items:center; justify-content:center;">${WORD_ICON_SVG}</div>
-                    <span>Export to DOCX</span>
-                </button>
-                <button class="export-menu-item global-btn-pdf" title="Export Full Chat to PDF">
-                    <div style="width:20px; height:20px; display:flex; align-items:center; justify-content:center;">${PDF_ICON_SVG}</div>
-                    <span>Export to PDF</span>
-                </button>
-                <div class="dropdown-menu-divider"></div>
-                <div class="export-menu-item select-row">
-                    <span style="font-size:13px; font-weight:500;">Select Responses</span>
-                    <label class="switch"><input type="checkbox" id="selection-toggle"><span class="slider"></span></label>
-                </div>
-            </div>
+        <span style="font-size: 14px; font-weight: 600;">Export Chat:</span>
+        <button class="global-btn-word flex items-center gap-2 transition-colors" title="Export Full Chat to Docx" style="padding: 4px 8px; border-radius: 4px;">
+            <div class="anim-target" style="width:24px; height:24px; display:flex; align-items:center; justify-content:center;">${WORD_ICON_SVG}</div>
+            <span style="font-size: 14px; font-weight: 500;">DOCX</span>
+        </button>
+        <div style="width: 1px; height: 20px; background-color: #4d4d4f;"></div>
+        <button class="global-btn-pdf flex items-center gap-2 transition-colors" title="Export Full Chat to PDF" style="padding: 4px 8px; border-radius: 4px;">
+            <div class="anim-target" style="width:24px; height:24px; display:flex; align-items:center; justify-content:center;">${PDF_ICON_SVG}</div>
+            <span style="font-size: 14px; font-weight: 500;">PDF</span>
+        </button>
+        <div style="width: 1px; height: 20px; background-color: #4d4d4f; margin-left:10px;"></div>
+        <div style="display:flex; align-items:center; margin-left:5px;">
+            <span style="font-size:14px; font-weight:500; margin-right: 4px;">Select</span>
+            <label class="switch"><input type="checkbox" id="selection-toggle"><span class="slider"></span></label>
         </div>
-
-        <div class="capsule-divider"></div>
-
-        <div style="position:relative;">
-            <button id="global-settings-btn" class="capsule-btn" title="Preferences">
-                <span>Settings</span>
+        
+        <div style="position:relative; margin-left:10px;">
+            <button id="global-settings-btn" style="color:var(--ex-bar-text); opacity:0.7; cursor:pointer; padding:4px;">
                 ${SETTINGS_ICON_SVG}
             </button>
             <div id="global-settings-popup" class="settings-popup" style="width: 280px;">
@@ -1833,18 +1786,10 @@ function addGlobalButtons() {
 
     // --- Button Event Listeners ---
     globalContainer.querySelector('.global-btn-word').addEventListener('click', (e) => {
-        activeExportBtn = document.getElementById('capsule-export-status-target') || e.currentTarget; 
-        activeExportFormat = 'word'; 
-        exportFullChat('word');
-        document.getElementById('global-export-dropdown-menu')?.classList.remove('show');
-        globalContainer.classList.remove('active');
+        activeExportBtn = e.currentTarget.querySelector('.anim-target'); activeExportFormat = 'word'; exportFullChat('word');
     });
     globalContainer.querySelector('.global-btn-pdf').addEventListener('click', (e) => {
-        activeExportBtn = document.getElementById('capsule-export-status-target') || e.currentTarget; 
-        activeExportFormat = 'pdf'; 
-        exportFullChat('pdf');
-        document.getElementById('global-export-dropdown-menu')?.classList.remove('show');
-        globalContainer.classList.remove('active');
+        activeExportBtn = e.currentTarget.querySelector('.anim-target'); activeExportFormat = 'pdf'; exportFullChat('pdf');
     });
 
     const toggle = document.getElementById('selection-toggle');
@@ -1855,47 +1800,16 @@ function addGlobalButtons() {
         toggleSelectionModeUI();
     });
 
-    // Menus Toggle Logic
-    const exportDropdownBtn = document.getElementById('global-export-dropdown-btn');
-    const exportDropdownMenu = document.getElementById('global-export-dropdown-menu');
+    // Settings Menu
     const settingsBtn = document.getElementById('global-settings-btn');
     const settingsPopup = document.getElementById('global-settings-popup');
-
-    const updateBarActiveState = () => {
-        const isAnyOpen = exportDropdownMenu.classList.contains('show') || settingsPopup.classList.contains('show');
-        globalContainer.classList.toggle('active', isAnyOpen);
-    };
-
-    exportDropdownBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        settingsPopup.classList.remove('show');
-        exportDropdownMenu.classList.toggle('show');
-        updateBarActiveState();
-    });
-
-    settingsBtn.addEventListener('click', (e) => { 
-        e.stopPropagation(); 
-        exportDropdownMenu.classList.remove('show');
-        settingsPopup.classList.toggle('show'); 
-        updateBarActiveState();
-    });
-
+    
+    settingsBtn.addEventListener('click', (e) => { e.stopPropagation(); settingsPopup.classList.toggle('show'); });
     document.addEventListener('click', (e) => { 
-        let closedAny = false;
-        if(!e.target.closest('#global-export-dropdown-menu') && !e.target.closest('#global-export-dropdown-btn')) {
-            if(exportDropdownMenu.classList.contains('show')) {
-                exportDropdownMenu.classList.remove('show');
-                closedAny = true;
-            }
-        }
         if(!e.target.closest('#global-settings-popup') && !e.target.closest('#global-settings-btn')) {
-            if(settingsPopup.classList.contains('show')) {
-                settingsPopup.classList.remove('show');
-                closedAny = true;
-            }
+            settingsPopup.classList.remove('show');
             if(isRecordingShortcut) isRecordingShortcut = false; 
         }
-        if(closedAny) updateBarActiveState();
     });
     
     // Toggles
@@ -2051,7 +1965,6 @@ async function exportFullChat(format) {
     if(messageBlocks.length === 0) return;
 
     isExportInProgress = true;
-    updateExportBarState();
 
     try {
         let fullHtml = "";
@@ -2068,7 +1981,6 @@ async function exportFullChat(format) {
         console.error("Export failed:", e);
         isExportInProgress = false;
         activeExportBtn = null;
-        updateExportBarState();
     }
 }
 
@@ -2135,7 +2047,6 @@ function handleSidebarExport(btnElement, format) {
     if (items.length === 0) return;
 
     isExportInProgress = true;
-    updateExportBarState();
     activeExportBtn = btnElement.querySelector('.anim-target');
     activeExportFormat = format;
     handleStatusUpdate("processing", format);
@@ -2264,19 +2175,7 @@ function sendToBackground(htmlContent, format) {
     chrome.runtime.sendMessage({ action: "export", html: htmlContent, format: format });
 }
 
-function updateExportBarState() {
-    const bar = document.getElementById('global-export-bar');
-    if (bar) {
-        bar.classList.toggle('exporting', !!isExportInProgress);
-    }
-}
-
 function handleStatusUpdate(state, format) {
-    if (state === "processing") {
-        isExportInProgress = true;
-    }
-    updateExportBarState();
-
     const target = activeExportBtn;
     if (!target) return;
     if (!chrome.runtime?.id) return;
@@ -2284,24 +2183,19 @@ function handleStatusUpdate(state, format) {
     const isDark = document.documentElement.classList.contains('dark');
     const getImgTag = (path) => `<img src="${chrome.runtime.getURL(path)}" style="width:100%; height:100%; display:block;" />`;
 
-    const defaultIcon = (target.id === 'capsule-export-status-target' || target.classList.contains('capsule-status-target'))
-        ? CHEVRON_DOWN_SVG 
-        : ((format === 'pdf') ? PDF_ICON_SVG : WORD_ICON_SVG);
-
     if (state === "processing") {
         updateActiveBtnTarget(target, getImgTag(isDark ? PATH_DL_DARK : PATH_DL_LIGHT));
     } else if (state === "success") {
         updateActiveBtnTarget(target, getImgTag(isDark ? PATH_CHECK_DARK : PATH_CHECK_LIGHT));
         setTimeout(() => {
-            updateActiveBtnTarget(target, defaultIcon);
-            setTimeout(() => { activeExportBtn = null; isExportInProgress = false; activeExportFormat = null; updateExportBarState(); }, 200);
+            updateActiveBtnTarget(target, (format === 'pdf') ? PDF_ICON_SVG : WORD_ICON_SVG);
+            setTimeout(() => { activeExportBtn = null; isExportInProgress = false; activeExportFormat = null; }, 200);
         }, 1500);
     } else if (state === "error") {
         target.innerHTML = "❌";
         setTimeout(() => {
-            updateActiveBtnTarget(target, defaultIcon);
+            updateActiveBtnTarget(target, (format === 'pdf') ? PDF_ICON_SVG : WORD_ICON_SVG);
             isExportInProgress = false;
-            updateExportBarState();
         }, 2000);
     }
 }
@@ -2320,10 +2214,7 @@ chrome.runtime.onMessage.addListener((request) => {
     if (request.action === "status_update") {
         const fmt = request.format || activeExportFormat || 'word'; 
         handleStatusUpdate(request.step, fmt);
-        if (request.step === "error") {
-            isExportInProgress = false;
-            updateExportBarState();
-        }
+        if (request.step === "error") isExportInProgress = false;
     }
 });
 
@@ -2480,7 +2371,7 @@ document.addEventListener('keydown', (e) => {
         else if (e.code === globalSettings.shortcuts.word) { 
             e.preventDefault(); 
             if (!isExportInProgress) { 
-                const btn = document.getElementById('capsule-export-status-target') || document.querySelector('.global-btn-word'); 
+                const btn = document.querySelector('.global-btn-word .anim-target'); 
                 if(btn) { activeExportBtn = btn; activeExportFormat = 'word'; exportFullChat('word'); } 
             } 
         } 
@@ -2488,7 +2379,7 @@ document.addEventListener('keydown', (e) => {
         else if (e.code === globalSettings.shortcuts.pdf) { 
             e.preventDefault(); 
             if (!isExportInProgress) { 
-                const btn = document.getElementById('capsule-export-status-target') || document.querySelector('.global-btn-pdf'); 
+                const btn = document.querySelector('.global-btn-pdf .anim-target'); 
                 if(btn) { activeExportBtn = btn; activeExportFormat = 'pdf'; exportFullChat('pdf'); } 
             } 
         }
@@ -2555,7 +2446,6 @@ setInterval(() => {
             activeExportBtn = null;
             activeExportFormat = null; 
             window.lastExportStart = null;
-            updateExportBarState();
         }
     } else {
         window.lastExportStart = null;
