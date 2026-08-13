@@ -2172,7 +2172,18 @@ function toggleSelectionModeUI() {
 function sendToBackground(htmlContent, format) {
     if (!chrome.runtime?.id) return; 
     handleStatusUpdate("processing", format);
-    chrome.runtime.sendMessage({ action: "export", html: htmlContent, format: format });
+    
+    // Capture CodeMirror style blocks from the page for PDF syntax coloring.
+    // The server extracts ͼ class → color mappings from these <style> blocks.
+    let pageStyles = "";
+    document.querySelectorAll('style').forEach(style => {
+        if (style.textContent && style.textContent.includes('ͼ')) {
+            pageStyles += `<style>${style.textContent}</style>`;
+        }
+    });
+    const finalHtml = pageStyles + htmlContent;
+    
+    chrome.runtime.sendMessage({ action: "export", html: finalHtml, format: format });
 }
 
 function handleStatusUpdate(state, format) {
