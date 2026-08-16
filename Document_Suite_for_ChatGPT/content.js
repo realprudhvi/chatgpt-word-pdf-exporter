@@ -15,31 +15,15 @@ const PATH_CONTRACT_ICON = "static_svgs/contract.svg";
 const PATH_PREVIEW_ON  = "static_svgs/preview_on.svg";
 const PATH_PREVIEW_OFF = "static_svgs/preview_off.svg";
 
-const PDF_ICON_SVG = `
-<svg width="24" height="24" viewBox="0 0 512 630" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M40 0H350L512 162V590C512 612.091 494.091 630 472 630H40C17.9086 630 0 612.091 0 590V40C0 17.9086 17.9086 0 40 0Z" fill="#FF0000"/>
-  <text x="50%" y="270" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="180" fill="white">PDF</text>
-  <rect x="70" y="350" width="372" height="46" rx="23" fill="white"/>
-  <rect x="70" y="435" width="372" height="46" rx="23" fill="white"/>
-  <rect x="70" y="520" width="230" height="46" rx="23" fill="white"/>
-</svg>
-`;
+const getImgIcon = (path) => `<img src="${chrome.runtime.getURL(path)}" style="width:100%; height:100%; display:block;" />`;
+const getMaskIcon = (path, size="100%") => `<div style="width:${size}; height:${size}; background-color:currentColor; -webkit-mask: url(${chrome.runtime.getURL(path)}) no-repeat center / contain; mask: url(${chrome.runtime.getURL(path)}) no-repeat center / contain;"></div>`;
 
-const WORD_ICON_SVG = `
-<svg width="24" height="24" viewBox="0 0 512 630" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <path d="M40 0H350L512 162V590C512 612.091 494.091 630 472 630H40C17.9086 630 0 612.091 0 590V40C0 17.9086 17.9086 0 40 0Z" fill="#0050C8"/>
-  <text x="50%" y="270" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="145" fill="white">DOCX</text>
-  <rect x="70" y="350" width="372" height="46" rx="23" fill="white"/>
-  <rect x="70" y="435" width="372" height="46" rx="23" fill="white"/>
-  <rect x="70" y="520" width="230" height="46" rx="23" fill="white"/>
-</svg>
-`;
-
-const SETTINGS_ICON_SVG = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>`;
-
-const SVG_CHECK_BLANK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>`;
-const SVG_CHECK_TICK  = `<svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M19 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.11 0 2-.9 2-2V5c0-1.1-.89-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>`;
-const SVG_CLOSE       = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"></path></svg>`;
+const PDF_ICON_SVG      = getImgIcon('static_svgs/pdf_icon.svg');
+const WORD_ICON_SVG     = getImgIcon('static_svgs/word_icon.svg');
+const SETTINGS_ICON_SVG = getMaskIcon('static_svgs/settings.svg', '18px');
+const SVG_CHECK_BLANK   = getMaskIcon('static_svgs/checkbox_blank.svg');
+const SVG_CHECK_TICK    = getMaskIcon('static_svgs/checkbox_tick.svg');
+const SVG_CLOSE         = getMaskIcon('static_svgs/close.svg');
 
 const expandedGroups = new Set(); 
 let isExportInProgress = false; 
@@ -70,7 +54,10 @@ const DEFAULT_STATE = {
         },
         showTooltip: true,
         enablePreview: false,
-        previewInTab: false // <--- NEW SETTING
+        previewInTab: false, // <--- NEW SETTING
+        removeHorizontalLines: false,
+        removeEmojis: false,
+        parseLatexTable: false
     }
 };
 
@@ -1454,8 +1441,10 @@ function addCustomStyles() {
         .group-subtitle { font-size: 11px; opacity: 0.7; margin-top: 2px; padding-left: 4px; pointer-events: none; }
         .child-box { flex: 1; font-size: 11px; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
         .child-handle { font-size: 10px; font-weight: bold; opacity: 0.5; min-width: 24px; text-align: center; }
-        .del-btn-small { width: 20px; height: 20px; min-width: 20px; min-height: 20px; border: none; background: transparent; opacity: 0.6; }
+        .del-btn-small { width: 20px; height: 20px; min-width: 20px; min-height: 20px; border: none; background: transparent; opacity: 0.6; color: var(--ex-text-color); transition: all 0.2s; border-radius: 50%; }
         .del-btn-small:hover { background: rgba(239, 68, 70, 0.1); color: #ef4146; opacity: 1; }
+        :root.dark .del-btn-small > * { filter: none !important; }
+        :root.dark .del-btn-small { filter: drop-shadow(0 0 2px rgba(236, 236, 241, 0.3)); opacity: 0.75; }
         .clear-btn { background-color: var(--ex-clear-bg); border: 1px solid var(--ex-border-color); transition: background-color 0.2s; border-radius: 6px; cursor: pointer; }
         .clear-btn:hover { background-color: var(--ex-clear-hover); }
         .msg-checkbox { position: absolute; left: -60px; top: 10px; z-index: 50; cursor: pointer; width: 24px; height: 24px; display: none; color: var(--ex-icon-color); transition: transform 0.1s; }
@@ -1722,8 +1711,8 @@ function addGlobalButtons() {
             <label class="switch"><input type="checkbox" id="selection-toggle"><span class="slider"></span></label>
         </div>
         
-        <div style="position:relative; margin-left:10px;">
-            <button id="global-settings-btn" style="color:var(--ex-bar-text); opacity:0.7; cursor:pointer; padding:4px;">
+        <div style="position:relative; margin-left:10px; display:flex; align-items:center;">
+            <button id="global-settings-btn" class="transition-colors hover:bg-gray-700 rounded flex items-center justify-center" style="color:var(--ex-bar-text); opacity:0.7; cursor:pointer; padding:4px; width:26px; height:26px; border:none; background:transparent; display:flex; align-items:center; justify-content:center;">
                 ${SETTINGS_ICON_SVG}
             </button>
             <div id="global-settings-popup" class="settings-popup" style="width: 280px;">
@@ -1763,6 +1752,40 @@ function addGlobalButtons() {
                         <span class="slider"></span>
                     </label>
                 </div>
+                
+                <div class="settings-row" style="margin-bottom:15px;">
+                    <span>Remove Horizontal Lines</span>
+                    <label class="switch" style="transform:scale(0.8);">
+                        <input type="checkbox" id="separators-toggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+                
+                <div class="settings-row" style="margin-bottom:15px;">
+                    <span>Remove Emojis</span>
+                    <label class="switch" style="transform:scale(0.8);">
+                        <input type="checkbox" id="emojis-toggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div class="settings-row" style="margin-bottom:15px;">
+                    <span>Convert LaTeX Arrays to Word Tables</span>
+                    <label class="switch" style="transform:scale(0.8);">
+                        <input type="checkbox" id="latex-table-toggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div style="font-size:12px; font-weight:600; opacity:0.8; margin-bottom:8px; border-top:1px solid var(--ex-border-color); padding-top:10px;">DATA MANAGEMENT</div>
+                <div class="settings-row" style="margin-bottom:8px;">
+                    <button id="export-backup-btn" style="width:100%; padding:6px; font-size:12px; background:var(--ex-item-bg); border:1px solid var(--ex-border-color); border-radius:4px; cursor:pointer; font-weight:600; color:var(--ex-text);">Export Backup (JSON)</button>
+                </div>
+                <div class="settings-row" style="margin-bottom:15px;">
+                    <button id="import-backup-btn" style="width:100%; padding:6px; font-size:12px; background:var(--ex-item-bg); border:1px solid var(--ex-border-color); border-radius:4px; cursor:pointer; font-weight:600; color:var(--ex-text);">Import Backup (JSON)</button>
+                    <input type="file" id="import-backup-input" accept=".json" style="display:none;">
+                </div>
+
 
                 <div style="font-size:12px; font-weight:600; opacity:0.8; margin-bottom:8px; border-top:1px solid var(--ex-border-color); padding-top:10px;">KEYBOARD SHORTCUTS (${modPrefix.trim()})</div>
                 
@@ -1840,6 +1863,86 @@ function addGlobalButtons() {
             updateQueueUI();
         }
         saveState();
+    });
+
+    // Separators Toggle
+    const separatorsToggle = document.getElementById('separators-toggle');
+    separatorsToggle.checked = globalSettings.removeHorizontalLines;
+    separatorsToggle.addEventListener('change', (e) => {
+        globalSettings.removeHorizontalLines = e.target.checked;
+        saveState();
+    });
+
+    // Emojis Toggle
+    const emojisToggle = document.getElementById('emojis-toggle');
+    emojisToggle.checked = globalSettings.removeEmojis;
+    emojisToggle.addEventListener('change', (e) => {
+        globalSettings.removeEmojis = e.target.checked;
+        saveState();
+    });
+
+    // Parse LaTeX Table Toggle
+    const latexTableToggle = document.getElementById('latex-table-toggle');
+    latexTableToggle.checked = globalSettings.parseLatexTable;
+    latexTableToggle.addEventListener('change', (e) => {
+        globalSettings.parseLatexTable = e.target.checked;
+        saveState();
+    });
+
+    // Backup & Restore
+    const exportBackupBtn = document.getElementById('export-backup-btn');
+    exportBackupBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const backupData = {
+            lists: lists,
+            activeListId: activeListId,
+            isSelectionMode: isSelectionMode,
+            isSectionSelectionEnabled: isSectionSelectionEnabled,
+            exportScopeId: exportScopeId,
+            settings: globalSettings
+        };
+        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
+        const downloadAnchorNode = document.createElement('a');
+        downloadAnchorNode.setAttribute("href", dataStr);
+        downloadAnchorNode.setAttribute("download", "chatgpt_document_suite_backup.json");
+        document.body.appendChild(downloadAnchorNode);
+        downloadAnchorNode.click();
+        downloadAnchorNode.remove();
+    });
+
+    const importBackupBtn = document.getElementById('import-backup-btn');
+    const importBackupInput = document.getElementById('import-backup-input');
+    importBackupBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        importBackupInput.click();
+    });
+    importBackupInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            try {
+                const parsed = JSON.parse(event.target.result);
+                if (parsed.lists && parsed.settings) {
+                    chrome.storage.local.set({
+                        lists: parsed.lists,
+                        activeListId: parsed.activeListId || parsed.lists[0]?.id || 'default',
+                        isSelectionMode: parsed.isSelectionMode || false,
+                        isSectionSelectionEnabled: parsed.isSectionSelectionEnabled || false,
+                        exportScopeId: parsed.exportScopeId || 'all',
+                        visible_settings: parsed.settings
+                    }, () => {
+                        alert("Backup imported successfully! Reloading page to apply changes...");
+                        location.reload();
+                    });
+                } else {
+                    alert("Invalid backup file format.");
+                }
+            } catch (err) {
+                alert("Error parsing backup file.");
+            }
+        };
+        reader.readAsText(file);
     });
 
     // New Tab Preview Toggle - FIXED "Soft Lock"
@@ -1971,12 +2074,13 @@ async function exportFullChat(format) {
         for (let i = 0; i < messageBlocks.length; i++) {
             const msgBlock = messageBlocks[i];
             const richContent = await getRichMessageContentAsync(msgBlock);
-            fullHtml += `<div class="response-block">${richContent}</div>`;
+            fullHtml += `<div class="response-block" style="margin-bottom: 20px;">${richContent}</div>`;
             if (i < messageBlocks.length - 1) {
                 fullHtml += `<hr class="chat-separator" style="margin: 20px 0; border: 0; border-top: 1px solid #ccc;">`;
             }
         }
-        sendToBackground(fullHtml, format);
+        let customFilename = document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Export';
+        sendToBackground(fullHtml, format, customFilename);
     } catch (e) {
         console.error("Export failed:", e);
         isExportInProgress = false;
@@ -2041,6 +2145,16 @@ function handleSidebarExport(btnElement, format) {
     const activeList = lists.find(l => l.id === activeListId);
     let items = activeList ? activeList.items : [];
 
+    let customFilename = null;
+    if (activeList) {
+        if (scopeId === 'all' || !scopeId) {
+            customFilename = activeList.name || 'ChatGPT_Selection';
+        } else {
+            const folder = activeList.folders.find(f => f.id === scopeId);
+            if (folder) customFilename = folder.name || 'ChatGPT_Selection';
+        }
+    }
+
     if (scopeId !== 'all' && scopeId) {
         items = items.filter(i => i.folderId === scopeId);
     }
@@ -2048,6 +2162,7 @@ function handleSidebarExport(btnElement, format) {
 
     isExportInProgress = true;
     activeExportBtn = btnElement.querySelector('.anim-target');
+
     activeExportFormat = format;
     handleStatusUpdate("processing", format);
 
@@ -2072,6 +2187,9 @@ function handleSidebarExport(btnElement, format) {
         
         tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .sr-only').forEach(el => el.remove());
         tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
+        if (globalSettings.removeHorizontalLines) {
+            tempDiv.querySelectorAll('hr').forEach(el => el.remove());
+        }
         
         const imgWrapper = tempDiv.querySelector('.image-badge-wrapper');
         if(imgWrapper) tempDiv.innerHTML = imgWrapper.innerHTML; 
@@ -2090,13 +2208,13 @@ function handleSidebarExport(btnElement, format) {
     if (currentBlock) mergedBlocks.push(currentBlock);
 
     mergedBlocks.forEach((block, index) => {
-        exportHtml += `<div class="response-block">${block.content}</div>`;
+        exportHtml += `<div class="response-block" style="margin-bottom: 20px;">${block.content}</div>`;
         if (index < mergedBlocks.length - 1) {
             exportHtml += `<hr class="chat-separator" style="margin: 20px 0; border: 0; border-top: 1px solid #ccc;">`;
         }
     });
 
-    sendToBackground(exportHtml, format);
+    sendToBackground(exportHtml, format, customFilename);
 }
 async function toggleSelection(msgElement, checkboxElement) {
     // Wrapper for the toggle logic
@@ -2169,7 +2287,7 @@ function toggleSelectionModeUI() {
     }
 }
 
-function sendToBackground(htmlContent, format) {
+function sendToBackground(htmlContent, format, customFilename = null) {
     if (!chrome.runtime?.id) return; 
     handleStatusUpdate("processing", format);
     
@@ -2183,7 +2301,7 @@ function sendToBackground(htmlContent, format) {
     });
     const finalHtml = pageStyles + htmlContent;
     
-    chrome.runtime.sendMessage({ action: "export", html: finalHtml, format: format });
+    chrome.runtime.sendMessage({ action: "export", html: finalHtml, format: format, filename: customFilename, removeEmojis: globalSettings.removeEmojis, parse_latex_table: globalSettings.parseLatexTable });
 }
 
 function handleStatusUpdate(state, format) {
@@ -2260,6 +2378,9 @@ async function getRichMessageContentAsync(msgElement) {
         const textClone = contentNode.cloneNode(true);
         textClone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .sr-only, .custom-export-buttons').forEach(el => el.remove());
         textClone.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
+        if (globalSettings.removeHorizontalLines) {
+            textClone.querySelectorAll('hr').forEach(el => el.remove());
+        }
         exportWrapper.appendChild(textClone);
     }
     return exportWrapper.outerHTML;
@@ -2299,7 +2420,7 @@ function addLocalButtons() {
                 
                 try {
                     const finalHtml = await getRichMessageContentAsync(msgBlock);
-                    sendToBackground(finalHtml, 'word');
+                    let customFilename = document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Export'; sendToBackground(finalHtml, 'word', customFilename ? customFilename + '_Message' : 'ChatGPT_Message');
                 } catch (e) {
                     console.error(e);
                     isExportInProgress = false;
@@ -2315,7 +2436,7 @@ function addLocalButtons() {
 
                 try {
                     const finalHtml = await getRichMessageContentAsync(msgBlock);
-                    sendToBackground(finalHtml, 'pdf');
+                    let customFilename = document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Export'; sendToBackground(finalHtml, 'pdf', customFilename ? customFilename + '_Message' : 'ChatGPT_Message');
                 } catch (e) {
                     console.error(e);
                     isExportInProgress = false;

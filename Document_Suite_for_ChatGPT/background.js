@@ -16,7 +16,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             headers: headers,
             body: JSON.stringify({
                 html: request.html,
-                format: request.format
+                format: request.format,
+                removeEmojis: request.removeEmojis,
+                parse_latex_table: request.parse_latex_table
             })
         })
         .then(response => {
@@ -39,7 +41,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 const now = new Date();
                 const timeStr = now.toISOString().slice(0,19).replace(/:/g,"-").replace("T", "_");
                 const ext = request.format === 'word' ? 'docx' : 'pdf';
-                const finalFilename = `ChatGPT_Exporter_${timeStr}.${ext}`;
+                let finalFilename = `ChatGPT_Exporter_${timeStr}.${ext}`;
+                if (request.filename) {
+                    const safeName = request.filename.replace(/[^a-z0-9_\\-\\s]/gi, '_').trim();
+                    if (safeName) {
+                        finalFilename = `${safeName}.${ext}`;
+                    }
+                }
 
                 chrome.downloads.download({
                     url: base64data,
