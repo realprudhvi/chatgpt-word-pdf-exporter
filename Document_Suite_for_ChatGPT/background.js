@@ -33,19 +33,29 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             const headers = { 'Content-Type': 'application/json' };
             if (HF_TOKEN && serverUrl === REMOTE_URL) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
 
+            const payload = {
+                html: request.html,
+                removeEmojis: request.removeEmojis,
+                parse_latex_table: request.parse_latex_table,
+                ignoreUserPrompts: request.ignoreUserPrompts
+            };
+            // Only send format if explicitly 'pdf'.
+            // For DOCX, omitting format causes the remote Hugging Face server (defaulting to 'word')
+            // and the local server (defaulting to 'docx') to both reliably execute their DOCX pipelines.
+            if (request.format === 'pdf') {
+                payload.format = 'pdf';
+            }
+
             const response = await fetch(serverUrl, {
                 method: 'POST',
                 headers: headers,
-                body: JSON.stringify({
-                    html: request.html,
-                    format: request.format,
-                    removeEmojis: request.removeEmojis,
-                    parse_latex_table: request.parse_latex_table,
-                    ignoreUserPrompts: request.ignoreUserPrompts
-                })
+                body: JSON.stringify(payload)
             });
 
-            if (!response.ok) throw new Error(`Server error: ${response.status}`);
+            if (!response.ok) {
+                const errDetail = await response.text().catch(() => "");
+                throw new Error(`Server error: ${response.status} ${errDetail}`.trim());
+            }
             const originalBlob = await response.blob();
 
             const reader = new FileReader();
