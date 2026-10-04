@@ -1897,25 +1897,29 @@ function addCustomStyles() {
 
         /* --- LOCAL RESPONSE EXPORT BUTTON & DROPDOWN --- */
         .custom-local-export-wrapper {
-            position: relative; display: inline-flex; align-items: center; margin-left: 6px;
+            position: relative !important; display: inline-flex !important; align-items: center !important; margin-left: 4px !important; vertical-align: middle !important; height: 32px !important;
         }
         .custom-local-export-btn {
-            display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px;
-            border-radius: 6px; border: 1px solid transparent; background: transparent;
-            color: var(--ex-text-color); font-size: 12px; font-weight: 500; cursor: pointer;
-            transition: all 0.2s; opacity: 0.75;
+            display: inline-flex !important; align-items: center !important; justify-content: center !important; gap: 5px !important; padding: 0 8px !important;
+            height: 32px !important; min-height: 32px !important; max-height: 32px !important; width: auto !important; min-width: unset !important; max-width: none !important;
+            aspect-ratio: auto !important; box-sizing: border-box !important; border-radius: 6px !important; border: 1px solid transparent !important; background: transparent !important;
+            color: var(--ex-text-color) !important; font-size: 12px !important; font-weight: 500 !important; line-height: 1 !important; white-space: nowrap !important; cursor: pointer !important;
+            transition: all 0.2s !important; opacity: 0.8 !important; flex-shrink: 0 !important; user-select: none !important;
         }
-        .custom-local-export-btn:hover, .custom-local-export-wrapper:hover .custom-local-export-btn {
-            opacity: 1; background: var(--ex-clear-hover); border-color: var(--ex-border-color);
+        .custom-local-export-btn:hover, .custom-local-export-wrapper:hover .custom-local-export-btn, .custom-local-export-wrapper.menu-open .custom-local-export-btn {
+            opacity: 1 !important; background: var(--ex-clear-hover) !important; border-color: var(--ex-border-color) !important;
         }
         .custom-local-export-btn .local-btn-icon {
-            width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center;
+            width: 15px !important; height: 15px !important; display: inline-flex !important; align-items: center !important; justify-content: center !important; flex-shrink: 0 !important;
+        }
+        .custom-local-export-btn .local-btn-label {
+            display: inline !important; font-size: 12px !important; font-weight: 500 !important; color: inherit !important; line-height: 1 !important; white-space: nowrap !important;
         }
         .custom-local-export-btn .local-btn-chevron {
-            opacity: 0.6; transition: transform 0.2s;
+            display: inline-flex !important; align-items: center !important; justify-content: center !important; width: 12px !important; height: 12px !important; opacity: 0.6 !important; transition: transform 0.2s !important; flex-shrink: 0 !important;
         }
-        .custom-local-export-wrapper:hover .local-btn-chevron {
-            transform: rotate(180deg); opacity: 1;
+        .custom-local-export-wrapper:hover .local-btn-chevron, .custom-local-export-wrapper.menu-open .local-btn-chevron {
+            transform: rotate(180deg) !important; opacity: 1 !important;
         }
         .custom-local-export-menu {
             position: absolute; bottom: calc(100% + 6px); left: 0; min-width: 130px;
@@ -2351,7 +2355,10 @@ function addGlobalButtons() {
             if (dropMenu) dropMenu.classList.remove('show');
         }
         if(!e.target.closest('.custom-local-export-wrapper')) {
-            document.querySelectorAll('.custom-local-export-menu.show').forEach(m => m.classList.remove('show'));
+            document.querySelectorAll('.custom-local-export-menu.show').forEach(m => {
+                m.classList.remove('show');
+                m.closest('.custom-local-export-wrapper')?.classList.remove('menu-open');
+            });
         }
     });
 
@@ -3153,7 +3160,7 @@ function addLocalButtons() {
             const wrapper = document.createElement("div");
             wrapper.className = "custom-local-export-wrapper";
             wrapper.innerHTML = `
-                <button class="custom-local-export-btn" title="Export this response" type="button">
+                <button class="custom-local-export-btn" data-turn-action-width="content" title="Export this response" type="button">
                     <span class="local-btn-icon">${LOCAL_EXPORT_ICON_SVG}</span>
                     <span class="local-btn-label">Export</span>
                     <span class="local-btn-chevron">${CHEVRON_DOWN_SVG}</span>
@@ -3176,15 +3183,20 @@ function addLocalButtons() {
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 document.querySelectorAll('.custom-local-export-menu.show').forEach(m => {
-                    if (m !== menu) m.classList.remove('show');
+                    if (m !== menu) {
+                        m.classList.remove('show');
+                        m.closest('.custom-local-export-wrapper')?.classList.remove('menu-open');
+                    }
                 });
-                menu.classList.toggle('show');
+                const isOpen = menu.classList.toggle('show');
+                wrapper.classList.toggle('menu-open', isOpen);
             });
             
             const docxItem = wrapper.querySelector('.export-item-docx');
             docxItem.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 menu.classList.remove('show');
+                wrapper.classList.remove('menu-open');
                 if (isExportInProgress) return;
                 isExportInProgress = true; 
                 activeExportBtn = wrapper.querySelector('.local-btn-icon') || docxItem.querySelector('.anim-target'); 
@@ -3206,6 +3218,7 @@ function addLocalButtons() {
             pdfItem.addEventListener('click', async (e) => {
                 e.stopPropagation();
                 menu.classList.remove('show');
+                wrapper.classList.remove('menu-open');
                 if (isExportInProgress) return;
                 isExportInProgress = true; 
                 activeExportBtn = wrapper.querySelector('.local-btn-icon') || pdfItem.querySelector('.anim-target'); 
