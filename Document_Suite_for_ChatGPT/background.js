@@ -5,45 +5,64 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "processing" });
         }
 
-        const SERVER_URL = "https://realprudhvi-chatgpt-exporter-server.hf.space/export";
+        const REMOTE_URL = "https://realprudhvi-chatgpt-exporter-server.hf.space/export";
+        const LOCAL_URL = "http://127.0.0.1:5000/export";
         const HF_TOKEN = ""; 
 
-        const headers = { 'Content-Type': 'application/json' };
-        if (HF_TOKEN) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
-
-        fetch(SERVER_URL, {
-            method: 'POST',
-            headers: headers,
-            body: JSON.stringify({
-                html: request.html,
-                format: request.format,
-                removeEmojis: request.removeEmojis,
-                parse_latex_table: request.parse_latex_table
-            })
-        })
-        .then(response => {
-            if (!response.ok) throw new Error(`Server error: ${response.status}`);
-            return response.blob();
-        })
-        .then(originalBlob => {
-            const reader = new FileReader();
+        async function executeExport() {
+            let serverUrl = REMOTE_URL;
             
-            let finalBlob;
-            if (request.format === 'word') {
-                finalBlob = new Blob([originalBlob], {type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
-            } else {
-                finalBlob = new Blob([originalBlob], {type: 'application/pdf'});
+            // Check if local exporter server is available (e.g. port 5000 or 7860)
+            const localPorts = [5000, 7860];
+            for (const port of localPorts) {
+                try {
+                    const controller = new AbortController();
+                    const tid = setTimeout(() => controller.abort(), 350);
+                    const check = await fetch(`http://127.0.0.1:${port}/`, { method: 'GET', signal: controller.signal });
+                    clearTimeout(tid);
+                    if (check.ok) {
+                        serverUrl = `http://127.0.0.1:${port}/export`;
+                        console.log(`Using local exporter server at 127.0.0.1:${port}`);
+                        break;
+                    }
+                } catch (_) {
+                    // Try next local port
+                }
             }
+
+            const headers = { 'Content-Type': 'application/json' };
+            if (HF_TOKEN && serverUrl === REMOTE_URL) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
+
+            const response = await fetch(serverUrl, {
+                method: 'POST',
+                headers: headers,
+                body: JSON.stringify({
+                    html: request.html,
+                    format: request.format,
+                    removeEmojis: request.removeEmojis,
+                    parse_latex_table: request.parse_latex_table,
+                    ignoreUserPrompts: request.ignoreUserPrompts
+                })
+            });
+
+            if (!response.ok) throw new Error(`Server error: ${response.status}`);
+            const originalBlob = await response.blob();
+
+            const reader = new FileReader();
+            const isDocx = (request.format !== 'pdf');
+            let finalBlob = isDocx
+                ? new Blob([originalBlob], {type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})
+                : new Blob([originalBlob], {type: 'application/pdf'});
 
             reader.readAsDataURL(finalBlob);
             reader.onloadend = function() {
                 const base64data = reader.result;
                 const now = new Date();
                 const timeStr = now.toISOString().slice(0,19).replace(/:/g,"-").replace("T", "_");
-                const ext = request.format === 'word' ? 'docx' : 'pdf';
+                const ext = isDocx ? 'docx' : 'pdf';
                 let finalFilename = `ChatGPT_Exporter_${timeStr}.${ext}`;
                 if (request.filename) {
-                    const safeName = request.filename.replace(/[^a-z0-9_\\-\\s]/gi, '_').trim();
+                    const safeName = request.filename.replace(/[^a-z0-9_\-\s]/gi, '_').trim();
                     if (safeName) {
                         finalFilename = `${safeName}.${ext}`;
                     }
@@ -59,9 +78,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                         chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "success" });
                     }
                 });
-            }
-        })
-        .catch(error => {
+            };
+        }
+
+        executeExport().catch(error => {
             console.error("Export failed:", error);
             if (sender.tab && sender.tab.id) {
                 chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "error", message: error.message });

@@ -19,11 +19,18 @@ const getImgIcon = (path) => `<img src="${chrome.runtime.getURL(path)}" style="w
 const getMaskIcon = (path, size="100%") => `<div style="width:${size}; height:${size}; background-color:currentColor; -webkit-mask: url(${chrome.runtime.getURL(path)}) no-repeat center / contain; mask: url(${chrome.runtime.getURL(path)}) no-repeat center / contain;"></div>`;
 
 const PDF_ICON_SVG      = getImgIcon('static_svgs/pdf_icon.svg');
-const WORD_ICON_SVG     = getImgIcon('static_svgs/word_icon.svg');
+const DOCX_ICON_SVG     = getImgIcon('static_svgs/docx_icon.svg');
 const SETTINGS_ICON_SVG = getMaskIcon('static_svgs/settings.svg', '18px');
 const SVG_CHECK_BLANK   = getMaskIcon('static_svgs/checkbox_blank.svg');
 const SVG_CHECK_TICK    = getMaskIcon('static_svgs/checkbox_tick.svg');
 const SVG_CLOSE         = getMaskIcon('static_svgs/close.svg');
+const CHEVRON_DOWN_SVG  = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+const LOCAL_EXPORT_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+const EDIT_FOLDER_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>`;
+const CHEV_UP_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="18 15 12 9 6 15"></polyline></svg>`;
+const CHEV_DOWN_FOLDER_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="6 9 12 15 18 9"></polyline></svg>`;
+const DELETE_FOLDER_ICON_SVG = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>`;
+
 
 const expandedGroups = new Set(); 
 let isExportInProgress = false; 
@@ -47,17 +54,19 @@ const DEFAULT_STATE = {
     exportScopeId: 'all',
     
     settings: {
+        theme: 'auto', // 'auto' | 'light' | 'dark'
         shortcuts: {
-            word: 'KeyW',
+            docx: 'KeyW',
             pdf: 'KeyP',
             select: 'KeyS'
         },
         showTooltip: true,
         enablePreview: false,
-        previewInTab: false, // <--- NEW SETTING
+        previewInTab: false,
         removeHorizontalLines: false,
         removeEmojis: false,
-        parseLatexTable: false
+        parseLatexTable: false,
+        ignoreUserPrompts: false
     }
 };
 
@@ -201,6 +210,9 @@ const AsyncStorage = {
                 
                 if (data.visible_settings) {
                     globalSettings = { ...DEFAULT_STATE.settings, ...data.visible_settings };
+                    if (!globalSettings.shortcuts.docx) {
+                        globalSettings.shortcuts.docx = 'KeyW';
+                    }
                 }
 
                 let decryptedPayload = null;
@@ -224,11 +236,166 @@ const AsyncStorage = {
                 if (activeList && activeList.folders && activeList.folders.length > 0) {
                     selectedFolderId = activeList.folders[0].id;
                 }
+                applyTheme(globalSettings.theme || 'auto');
                 resolve();
             });
         });
     }
 };
+
+function applyTheme(theme) {
+    const root = document.documentElement;
+    if (theme === 'light') {
+        if (root.classList.contains('ex-theme-dark')) root.classList.remove('ex-theme-dark');
+        if (!root.classList.contains('ex-theme-light')) root.classList.add('ex-theme-light');
+    } else if (theme === 'dark') {
+        if (root.classList.contains('ex-theme-light')) root.classList.remove('ex-theme-light');
+        if (!root.classList.contains('ex-theme-dark')) root.classList.add('ex-theme-dark');
+    } else {
+        // 'auto': only remove our custom classes if they are present
+        if (root.classList.contains('ex-theme-light')) root.classList.remove('ex-theme-light');
+        if (root.classList.contains('ex-theme-dark')) root.classList.remove('ex-theme-dark');
+    }
+    // Update theme pill buttons in settings popup if present
+    document.querySelectorAll('.theme-pill-btn, .theme-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.theme === theme);
+    });
+}
+
+function cleanSourceCitations(container) {
+    if (!container) return;
+    // Strip SVGs and favicon images inside source citation pills, links, buttons, and search badges
+    const sourceIcons = container.querySelectorAll(
+        'a svg, button svg, [data-testid*="citation"] svg, [class*="citation"] svg, ' +
+        '[class*="source"] svg, [class*="pill"] svg, span.rounded-full svg, span[class*="rounded"] svg, ' +
+        '[data-testid*="source"] svg, .attribution svg, a[data-testid*="citation"] img, img[src*="favicon"]'
+    );
+    sourceIcons.forEach(icon => icon.remove());
+}
+
+function getAssistantMessages() {
+    // 1. Direct match on assistant role attribute on any tag
+    let msgs = Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+    if (msgs.length > 0) return msgs;
+
+    // 2. Fallback for newer ChatGPT layouts where role attribute may be on article/turn container
+    const turns = Array.from(document.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]'));
+    const assistantTurns = turns.filter(turn => {
+        return !turn.querySelector('[data-message-author-role="user"]') && 
+               !turn.querySelector('[data-user-message-bubble]') &&
+               (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-message-id]'));
+    });
+    if (assistantTurns.length > 0) return assistantTurns;
+
+    // 3. Modern ChatGPT turns (data-chatgpt-agent-turn-start)
+    const agentTurnStarts = Array.from(document.querySelectorAll('[data-chatgpt-agent-turn-start]'));
+    if (agentTurnStarts.length > 0) {
+        return agentTurnStarts.map(span => {
+            return span.closest('[class*="block-"]') || span.parentElement || span;
+        });
+    }
+
+    // 4. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
+    const markdowns = Array.from(document.querySelectorAll('.markdown, [class*="MarkdownRoot"]'));
+    const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-user-message-bubble]'));
+    if (filtered.length > 0) return filtered;
+
+    return [];
+}
+
+function getUserMessages() {
+    let bubbles = Array.from(document.querySelectorAll('[data-user-message-bubble="true"]'));
+    if (bubbles.length > 0) return bubbles;
+    let msgs = Array.from(document.querySelectorAll('[data-message-author-role="user"]'));
+    if (msgs.length > 0) return msgs;
+    return Array.from(document.querySelectorAll('.user-message'));
+}
+
+function escapeHtml(str) {
+    if (!str) return "";
+    return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function getAssistantMessageFromNode(target) {
+    if (!target) return null;
+    return target.closest('[data-message-author-role="assistant"]') || 
+           target.closest('article[data-testid^="conversation-turn-"]') || 
+           target.closest('.agent-turn') ||
+           target.closest('[class*="block-"]') ||
+           target.closest('[class*="MarkdownRoot"]');
+}
+
+function findMessageToolbar(msgBlock) {
+    if (!msgBlock) return null;
+
+    const isUserContainer = (el) => {
+        if (!el) return false;
+        return !!(
+            el.closest?.('[data-message-author-role="user"]') ||
+            el.closest?.('[data-user-message-bubble="true"]') ||
+            el.closest?.('[class*="user-message"]') ||
+            el.closest?.('[class*="group/user-message"]')
+        );
+    };
+
+    const isContentContainer = (el) => {
+        if (!el) return false;
+        return !!(
+            el.closest?.('.markdown') ||
+            el.closest?.('[class*="MarkdownRoot"]') ||
+            el.closest?.('pre') ||
+            el.closest?.('table')
+        );
+    };
+
+    // 1. Direct search within the message block
+    const directToolbars = msgBlock.querySelectorAll('[data-testid="conversation-turn-actions"], .turn-action-controls, div[class*="turn-action-controls"]');
+    for (const tb of directToolbars) {
+        if (!isUserContainer(tb) && !isContentContainer(tb)) return tb;
+    }
+
+    // 2. Walk up ancestor tree to find the assistant turn container and its toolbar
+    let curr = msgBlock;
+    for (let level = 0; level < 8 && curr && curr !== document.body; level++) {
+        const turnToolbars = curr.querySelectorAll('.turn-action-controls, [data-testid="conversation-turn-actions"], div[class*="turn-action-controls"]');
+        for (const tb of turnToolbars) {
+            if (!isUserContainer(tb) && !isContentContainer(tb)) {
+                const btns = tb.querySelectorAll('button');
+                for (const b of btns) {
+                    const l = b.getAttribute('aria-label') || '';
+                    if (l === 'Copy' || l === 'Read aloud' || l === 'Share' || l === 'Regenerate response' || l === 'More actions') {
+                        return tb;
+                    }
+                }
+            }
+        }
+
+        // Also check for assistant Copy button (exact label 'Copy', not 'Copy message')
+        const copyBtns = curr.querySelectorAll('button[aria-label="Copy"], button[data-testid="copy-turn-action-button"]');
+        for (const btn of copyBtns) {
+            if (!isUserContainer(btn) && !isContentContainer(btn)) {
+                let bar = btn.parentElement;
+                while (bar && bar !== curr && !bar.classList.contains('flex') && !bar.className.includes('turn-action-controls')) {
+                    bar = bar.parentElement;
+                }
+                return bar || btn.parentElement;
+            }
+        }
+
+        curr = curr.parentElement;
+    }
+
+    // 3. Fallback: closest turn article
+    const turn = msgBlock.closest('article') || 
+                 msgBlock.closest('[data-testid^="conversation-turn-"]') || 
+                 msgBlock.closest('.agent-turn');
+    if (turn && !isUserContainer(turn)) {
+        const tb = turn.querySelector('.turn-action-controls, [data-testid="conversation-turn-actions"]');
+        if (tb && !isUserContainer(tb) && !isContentContainer(tb)) return tb;
+    }
+
+    return null;
+}
 
 let saveTimeout;
 function saveState() {
@@ -276,8 +443,8 @@ function getStableMessageId(msgElement) {
     const contentNode = msgElement.querySelector('.markdown') || msgElement;
     const clone = contentNode.cloneNode(true);
     
-    
-    clone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge').forEach(el => el.remove());
+    clone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
+    cleanSourceCitations(clone);
 
     const allElements = clone.querySelectorAll('*');
     allElements.forEach(el => {
@@ -302,7 +469,7 @@ function getStableMessageId(msgElement) {
     msgElement.dataset.exStableId = finalId;
     return finalId;
 }
-const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img';
+const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], [class*="CodeSurface"], [class*="TableWrapper"], div[class*="table-wrapper"]';
 
 function cleanHtmlForPreview(rawHtml) {
     const tempDiv = document.createElement('div');
@@ -317,10 +484,13 @@ function cleanHtmlForPreview(rawHtml) {
         Array.from(tempDiv.children).forEach(el => el.classList.remove(cls));
     });
 
-    // 2. Remove UI artifacts (badges, checkboxes, buttons)
-    tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .sr-only').forEach(el => el.remove());
+    // 2. Remove UI artifacts (badges, checkboxes, buttons, table grab handles)
+    tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only, .writing-block-table-grab-handle, .writing-block-table-grab-menu, [class*="tableFloatingUi"]').forEach(el => el.remove());
 
-    // 3. Force 100% width on tables and images for preview
+    // 3. Clean search source citation SVGs
+    cleanSourceCitations(tempDiv);
+
+    // 4. Force 100% width on tables and images for preview
     tempDiv.querySelectorAll('table, img, .math-block').forEach(el => {
         el.style.maxWidth = "100%";
         el.style.width = "100%"; 
@@ -328,7 +498,7 @@ function cleanHtmlForPreview(rawHtml) {
         el.style.margin = "10px 0";
     });
 
-    // 4. Handle Table Wrappers
+    // 5. Handle Table Wrappers
     tempDiv.querySelectorAll('.table-export-wrapper').forEach(el => {
         el.style.width = "100%";
         el.style.overflowX = "auto";
@@ -382,7 +552,7 @@ function createSidebar() {
                     <span class="footer-text">to:</span>
                 </div>
                 <div class="footer-actions">
-                    <button id="sb-btn-word" class="export-btn-word" title="Export Selected to Docx"><div class="anim-target" style="width:24px; height:24px;">${WORD_ICON_SVG}</div></button>
+                    <button id="sb-btn-docx" class="export-btn-docx" title="Export Selected to DOCX"><div class="anim-target" style="width:24px; height:24px;">${DOCX_ICON_SVG}</div></button>
                     <button id="sb-btn-pdf" class="export-btn-pdf" title="Export Selected to PDF"><div class="anim-target" style="width:24px; height:24px;">${PDF_ICON_SVG}</div></button>
                 </div>
             </div>
@@ -429,7 +599,7 @@ function createSidebar() {
             }
         });
         
-        document.getElementById('sb-btn-word').addEventListener('click', (e) => handleSidebarExport(e.currentTarget, 'word'));
+        document.getElementById('sb-btn-docx').addEventListener('click', (e) => handleSidebarExport(e.currentTarget, 'docx'));
         document.getElementById('sb-btn-pdf').addEventListener('click', (e) => handleSidebarExport(e.currentTarget, 'pdf'));
         
         // --- FIX: Correctly clear the Set instead of reassigning it ---
@@ -515,10 +685,9 @@ function initDelegatedEvents() {
     if (document.body.dataset.delegatedEventsAttached) return;
     document.body.dataset.delegatedEventsAttached = "true";
 
-    
     document.addEventListener('click', async (e) => {
         if (!isSectionSelectionEnabled || !isSelectionMode) return;
-        if (e.target.closest('button, a, .msg-checkbox, .custom-select-wrapper, #export-sidebar, #global-export-bar')) return;
+        if (e.target.closest('button, a, .msg-checkbox, .custom-select-wrapper, #export-sidebar, #global-export-bar, .custom-local-export-wrapper')) return;
 
         const target = getValidSectionTarget(e.target);
         if (!target) return;
@@ -526,9 +695,8 @@ function initDelegatedEvents() {
         e.preventDefault(); 
         e.stopPropagation();
 
-        const msgBlock = target.closest('div[data-message-author-role="assistant"]');
+        const msgBlock = getAssistantMessageFromNode(target);
         if (!msgBlock) return;
-        
         
         const isSelected = target.classList.contains('section-selected-active');
         if(isSelected) target.classList.remove('section-selected-active');
@@ -539,6 +707,7 @@ function initDelegatedEvents() {
         
         updateSectionVisuals(); 
     }, true);
+
     document.addEventListener('mouseover', (e) => {
         if (!isSectionSelectionEnabled || !isSelectionMode) return;
         if (hoverThrottle) return; 
@@ -558,8 +727,7 @@ function initDelegatedEvents() {
 }
 
 function handleHover(e) {
-    
-    if (e.target.id === 'export-sidebar' || e.target.closest('#export-sidebar, #global-export-bar')) return;
+    if (e.target.id === 'export-sidebar' || e.target.closest('#export-sidebar, #global-export-bar, .custom-local-export-wrapper')) return;
 
     const target = getValidSectionTarget(e.target);
 
@@ -575,15 +743,12 @@ function handleHover(e) {
 }
 
 function getValidSectionTarget(node) {
-    
     let target = node.closest(SECTION_SELECTORS);
     if (!target) return null;
 
-    
-    const msgBlock = target.closest('div[data-message-author-role="assistant"]');
+    const msgBlock = getAssistantMessageFromNode(target);
     if (!msgBlock) return null;
 
-    
     let parent = target.parentElement;
     while (parent && msgBlock.contains(parent)) {
         if (parent.matches(SECTION_SELECTORS)) {
@@ -604,54 +769,105 @@ function removeHoverStyles(el) {
     el.classList.remove('section-hover-active', 'generated-image-wrapper-active');
 }
 
-function handleHover(e) {
-    
-    if (e.target.id === 'export-sidebar' || e.target.closest('#export-sidebar, #global-export-bar')) return;
+let currentFloatingMenu = null;
 
-    const target = getValidSectionTarget(e.target);
-
-    if (target && target !== lastHoveredTarget) {
-        if (lastHoveredTarget) removeHoverStyles(lastHoveredTarget);
-        addHoverStyles(target);
-        lastHoveredTarget = target;
-    } 
-    else if (!target && lastHoveredTarget) {
-        removeHoverStyles(lastHoveredTarget);
-        lastHoveredTarget = null;
+function closeFloatingMenu() {
+    if (currentFloatingMenu) {
+        currentFloatingMenu.remove();
+        currentFloatingMenu = null;
     }
 }
 
-function getValidSectionTarget(node) {
-    
-    let target = node.closest(SECTION_SELECTORS);
-    if (!target) return null;
-
-    
-    const msgBlock = target.closest('div[data-message-author-role="assistant"]');
-    if (!msgBlock) return null;
-
-    
-    let parent = target.parentElement;
-    while (parent && msgBlock.contains(parent)) {
-        if (parent.matches(SECTION_SELECTORS)) {
-            target = parent;
-        }
-        parent = parent.parentElement;
+document.addEventListener('click', (e) => {
+    if (currentFloatingMenu && !currentFloatingMenu.contains(e.target)) {
+        closeFloatingMenu();
     }
-    return target;
-}
+});
+window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeFloatingMenu();
+});
+window.addEventListener('resize', closeFloatingMenu);
 
-function addHoverStyles(el) {
-    if (el.classList.contains('group/imagegen-image')) el.classList.add('generated-image-wrapper-active');
-    else el.classList.add('section-hover-active');
-}
+function showFloatingExportMenu(triggerBtn, onDocx, onPdf) {
+    if (currentFloatingMenu && currentFloatingMenu._trigger === triggerBtn) {
+        closeFloatingMenu();
+        return;
+    }
+    closeFloatingMenu();
 
-function removeHoverStyles(el) {
-    if(!el) return;
-    el.classList.remove('section-hover-active', 'generated-image-wrapper-active');
+    const menu = document.createElement('div');
+    menu.className = 'floating-export-dropdown';
+    menu._trigger = triggerBtn;
+    menu.style.cssText = `
+        position: fixed;
+        z-index: 2147483647;
+        background: var(--ex-card-bg, #212121);
+        border: 1px solid var(--ex-border-color, #424242);
+        border-radius: 8px;
+        padding: 4px;
+        box-shadow: 0 10px 28px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.3);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 110px;
+        backdrop-filter: blur(12px);
+    `;
+
+    menu.innerHTML = `
+        <div class="custom-local-menu-item fl-menu-docx" style="font-size:12px; font-weight:500; padding:6px 10px; gap:8px; border-radius:5px; cursor:pointer; display:flex; align-items:center; color:var(--ex-text-color, #eee); transition:background-color 0.15s;">
+            <span style="width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;">${DOCX_ICON_SVG}</span>
+            <span>DOCX</span>
+        </div>
+        <div class="custom-local-menu-item fl-menu-pdf" style="font-size:12px; font-weight:500; padding:6px 10px; gap:8px; border-radius:5px; cursor:pointer; display:flex; align-items:center; color:var(--ex-text-color, #eee); transition:background-color 0.15s;">
+            <span style="width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;">${PDF_ICON_SVG}</span>
+            <span>PDF</span>
+        </div>
+    `;
+
+    menu.querySelectorAll('.custom-local-menu-item').forEach(item => {
+        item.addEventListener('mouseenter', () => { item.style.backgroundColor = 'var(--ex-item-hover, rgba(255,255,255,0.08))'; });
+        item.addEventListener('mouseleave', () => { item.style.backgroundColor = 'transparent'; });
+    });
+
+    menu.querySelector('.fl-menu-docx').addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeFloatingMenu();
+        if (onDocx) onDocx();
+    });
+
+    menu.querySelector('.fl-menu-pdf').addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeFloatingMenu();
+        if (onPdf) onPdf();
+    });
+
+    menu.addEventListener('click', (e) => e.stopPropagation());
+
+    document.body.appendChild(menu);
+    currentFloatingMenu = menu;
+
+    const rect = triggerBtn.getBoundingClientRect();
+    const menuWidth = menu.offsetWidth || 110;
+    const menuHeight = menu.offsetHeight || 72;
+
+    let left = rect.right - menuWidth;
+    if (left < 10) left = 10;
+    if (left + menuWidth > window.innerWidth - 10) {
+        left = window.innerWidth - menuWidth - 10;
+    }
+
+    let top = rect.bottom + 4;
+    if (top + menuHeight > window.innerHeight - 10) {
+        top = rect.top - menuHeight - 4;
+    }
+    if (top < 10) top = 10;
+
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
 }
 
 function updateQueueUI() {
+    closeFloatingMenu();
     const queueContainer = document.getElementById('sidebar-queue');
     if (!queueContainer || !chrome.runtime?.id) return;
 
@@ -787,14 +1003,15 @@ function updateQueueUI() {
                     <div class="handle">${folderIndex + 1}</div>
                     <div class="group-info">
                         <div class="group-name-wrapper" onmousedown="event.stopPropagation()">
-                            <input type="text" class="group-name-input" value="${folder.name}" readonly spellcheck="false">
+                            <input type="text" class="group-name-input" value="${escapeHtml(folder.name)}" readonly spellcheck="false">
                         </div>
                         <span class="group-subtitle">${folderItems.length} items</span>
                     </div>
                     <div class="action-cluster">
-                        <div class="sidebar-action-btn edit-group-btn" title="Rename"><img src="${chrome.runtime.getURL(PATH_EDIT_ICON)}" /></div>
-                        <div class="sidebar-action-btn toggle-btn chev-toggle" title="Toggle"><img src="${chrome.runtime.getURL(isExpanded ? PATH_CONTRACT_ICON : PATH_EXPAND_ICON)}" /></div>
-                        <div class="sidebar-action-btn del-btn" title="Remove Folder"><img src="${chrome.runtime.getURL(PATH_DELETE_ICON)}" /></div>
+                        <div class="sidebar-action-btn dl-folder-btn" title="Export Folder (${folderItems.length} items)">${LOCAL_EXPORT_ICON_SVG}</div>
+                        <div class="sidebar-action-btn edit-group-btn" title="Rename Folder">${EDIT_FOLDER_ICON_SVG}</div>
+                        <div class="sidebar-action-btn toggle-btn chev-toggle" title="Toggle Folder">${isExpanded ? CHEV_UP_SVG : CHEV_DOWN_FOLDER_SVG}</div>
+                        <div class="sidebar-action-btn del-btn" title="Remove Folder">${DELETE_FOLDER_ICON_SVG}</div>
                     </div>
                 </div>
                 <div class="q-group-children ${isExpanded ? 'expanded' : ''}"></div>
@@ -802,6 +1019,19 @@ function updateQueueUI() {
 
             row.querySelector('.q-group-header').addEventListener('click', () => { selectedFolderId = folder.id; updateQueueUI(); });
             
+            const dlFolderBtn = row.querySelector('.dl-folder-btn');
+            if (dlFolderBtn) {
+                dlFolderBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (folderItems.length === 0) return;
+                    showFloatingExportMenu(
+                        dlFolderBtn,
+                        () => exportFolder(folder.id, 'docx', dlFolderBtn),
+                        () => exportFolder(folder.id, 'pdf', dlFolderBtn)
+                    );
+                });
+            }
+
             const toggleExpand = (e) => { 
                 e.stopPropagation(); 
                 if (expandedGroups.has(folder.id)) expandedGroups.delete(folder.id); else expandedGroups.add(folder.id); 
@@ -833,9 +1063,26 @@ function updateQueueUI() {
                     
                     childRow.innerHTML = `
                         <div class="child-handle">${folderIndex + 1}.${itemIndex + 1}</div>
-                        <div class="child-box">${item.previewText}</div>
-                        <div class="sidebar-action-btn del-btn del-btn-small" title="Remove Section">${SVG_CLOSE}</div>
+                        <div class="child-box" title="${escapeHtml(item.previewText)}">${escapeHtml(item.previewText)}</div>
+                        <div class="child-actions" style="display:flex; gap:4px; align-items:center;">
+                            <button class="sidebar-action-btn export-child-btn" title="Export this response" type="button" style="width:22px; height:22px; min-width:22px; min-height:22px;">
+                                ${LOCAL_EXPORT_ICON_SVG}
+                            </button>
+                            <button class="sidebar-action-btn del-btn del-btn-small" title="Remove Item" type="button" style="width:22px; height:22px; min-width:22px; min-height:22px;">
+                                ${SVG_CLOSE}
+                            </button>
+                        </div>
                     `;
+
+                    const expBtn = childRow.querySelector('.export-child-btn');
+                    expBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        showFloatingExportMenu(
+                            expBtn,
+                            () => exportSingleItem(item, 'docx', expBtn),
+                            () => exportSingleItem(item, 'pdf', expBtn)
+                        );
+                    });
                     
                     childRow.querySelector('.del-btn').addEventListener('click', (e) => {
                         e.stopPropagation();
@@ -852,7 +1099,8 @@ function updateQueueUI() {
     // Export Options Dropdown
     if(exOptions && exInput) {
         let currentScope = exportScopeId; 
-        const isValidScope = (currentScope === 'all') || activeList.folders.some(f => f.id === currentScope);
+        const isValidScope = (currentScope === 'all') || 
+                             activeList.folders.some(f => f.id === currentScope);
         
         if (!isValidScope) {
             currentScope = 'all';
@@ -865,12 +1113,15 @@ function updateQueueUI() {
             const opt = document.createElement('div');
             opt.className = 'dropdown-item';
             opt.textContent = text;
-            if(val === currentScope) { opt.style.fontWeight='bold'; opt.style.backgroundColor='var(--ex-item-bg)'; }
+            if(val === currentScope) { 
+                opt.style.fontWeight='bold'; 
+                opt.style.backgroundColor='var(--ex-item-bg)'; 
+            }
             
             opt.addEventListener('mousedown', (e) => {
                 e.preventDefault(); 
                 exInput.dataset.value = val; 
-                exInput.value = text;
+                exInput.value = text.trim();
                 exOptions.classList.remove('show'); 
                 
                 exportScopeId = val;
@@ -880,20 +1131,24 @@ function updateQueueUI() {
         };
         
         addOpt('all', `${activeList.name} (All)`);
-        activeList.folders.forEach(f => {
-            const c = activeList.items.filter(i => i.folderId === f.id).length;
-            addOpt(f.id, `${f.name} (${c})`);
+        activeList.folders.forEach((f) => {
+            const fItems = activeList.items.filter(i => i.folderId === f.id);
+            addOpt(f.id, `${f.name} (${fItems.length})`);
         });
 
-        const activeOptText = (currentScope === 'all') ? 
-                              `${activeList.name} (All)` : 
-                              `${activeList.folders.find(f=>f.id===currentScope)?.name||'Folder'} (${activeList.items.filter(i=>i.folderId===currentScope).length})`;
+        let activeOptText = `${activeList.name} (All)`;
+        if (currentScope !== 'all') {
+            const f = activeList.folders.find(f => f.id === currentScope);
+            const count = activeList.items.filter(i => i.folderId === currentScope).length;
+            activeOptText = `${f?.name || 'Folder'} (${count})`;
+        }
         
         exInput.value = activeOptText;
         exInput.dataset.value = currentScope;
     }
     
     bindDragEvents();
+    updateSectionVisuals();
 }
 
 let selectedFolderId = null; 
@@ -1256,7 +1511,8 @@ async function captureSectionContent(element) {
     }
     else if (element.tagName.toLowerCase() === 'table' || element.classList.contains('overflow-x-auto')) {
         const clone = element.cloneNode(true);
-        clone.querySelectorAll('.section-number-badge, .msg-checkbox').forEach(el => el.remove());
+        clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
+        cleanSourceCitations(clone);
         
         let headerText = "";
         const headers = element.querySelectorAll('th');
@@ -1275,7 +1531,8 @@ async function captureSectionContent(element) {
     }
     else {
         const clone = element.cloneNode(true);
-        clone.querySelectorAll('.section-number-badge, .msg-checkbox, button').forEach(el => el.remove());
+        clone.querySelectorAll('.section-number-badge, .msg-checkbox, button, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
+        cleanSourceCitations(clone);
         
         if (clone.tagName === 'UL') {
             clone.style.listStyleType = 'disc';
@@ -1347,38 +1604,83 @@ function addCustomStyles() {
     style.textContent = `
         main#main { transition: padding-right 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); }
         body.selection-active main#main { padding-right: 240px !important; }
-        #global-export-bar { transition: left 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); }
+        #global-export-bar { transition: left 0.6s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.25s ease; }
         body.selection-active #global-export-bar { left: calc(50% - 120px) !important; }
         body.selection-active .composer-parent { padding-right: 0 !important; max-width: 100% !important; }
 
-        :root {
-            --ex-sidebar-bg: #ffffff; --ex-border-color: #e5e5e5; --ex-text-color: #333333; --ex-item-bg: #f7f7f8;
-            --ex-handle-bg: #000000; --ex-handle-text: #ffffff; --ex-icon-color: #000000; --ex-del-bg: #ffffff;
-            --ex-del-border: #e5e5e5; --ex-bar-bg: #ffffff; --ex-bar-text: #333333; --ex-clear-bg: #f0f0f0;
-            --ex-clear-hover: #e0e0e0; --ex-accent: #10a37f; --ex-active-border: #000000; 
-            --ex-section-hover: rgba(0, 0, 0, 0.05); --ex-section-border: #000000; 
-            --ex-scroll-thumb: rgba(0, 0, 0, 0.2); --ex-scroll-thumb-hover: rgba(0, 0, 0, 0.4);
-        }
-        :root.dark {
-            --ex-sidebar-bg: #171717; --ex-border-color: #333333; --ex-text-color: #ececf1; --ex-item-bg: #212121;
-            --ex-handle-bg: #ffffff; --ex-handle-text: #000000; --ex-icon-color: #ffffff; --ex-del-bg: #2d2d2d;
-            --ex-del-border: #ffffff; --ex-bar-bg: #202123; --ex-bar-text: #ececf1; --ex-clear-bg: #2d2d2f;
-            --ex-clear-hover: #3d3d3f; --ex-active-border: #ffffff; --ex-section-hover: rgba(255, 255, 255, 0.1);
-            --ex-section-border: #ffffff; --ex-scroll-thumb: rgba(255, 255, 255, 0.2); --ex-scroll-thumb-hover: rgba(255, 255, 255, 0.4);
+        /* --- THEME TOKENS: Light Theme (Default / Override) --- */
+        :root, html.ex-theme-light, body.ex-theme-light {
+            --ex-sidebar-bg: #ffffff;
+            --ex-border-color: #e5e7eb;
+            --ex-text-color: #1f2937;
+            --ex-item-bg: #f9fafb;
+            --ex-handle-bg: #111827;
+            --ex-handle-text: #ffffff;
+            --ex-icon-color: #111827;
+            --ex-del-bg: #ffffff;
+            --ex-del-border: #e5e7eb;
+            --ex-bar-bg: rgba(255, 255, 255, 0.94);
+            --ex-bar-text: #1f2937;
+            --ex-clear-bg: #f3f4f6;
+            --ex-clear-hover: #e5e7eb;
+            --ex-accent: #18181b;
+            --ex-active-border: #18181b; 
+            --ex-section-hover: rgba(0, 0, 0, 0.06);
+            --ex-section-border: #18181b; 
+            --ex-card-bg: #ffffff;
+            --ex-card-border: #e5e7eb;
+            --ex-menu-hover: #f3f4f6;
+            --ex-scroll-thumb: rgba(0, 0, 0, 0.18);
+            --ex-scroll-thumb-hover: rgba(0, 0, 0, 0.35);
+            --ex-shadow: 0 8px 30px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.06);
         }
 
-        /* --- ICON FIX: Force white icons in Dark Mode --- */
-        :root.dark .clear-btn img, 
-        :root.dark .lm-btn img,
-        html.dark .clear-btn img, 
-        html.dark .lm-btn img,
-        body.dark .clear-btn img, 
-        body.dark .lm-btn img { 
+        /* --- THEME TOKENS: Dark Theme (Auto Dark / Override) --- */
+        :root.dark:not(.ex-theme-light), html.dark, body.dark, html.ex-theme-dark, body.ex-theme-dark {
+            --ex-sidebar-bg: #18181b;
+            --ex-border-color: #333338;
+            --ex-text-color: #ececf1;
+            --ex-item-bg: #222226;
+            --ex-handle-bg: #ffffff;
+            --ex-handle-text: #18181b;
+            --ex-icon-color: #ececf1;
+            --ex-del-bg: #27272a;
+            --ex-del-border: #3f3f46;
+            --ex-bar-bg: rgba(24, 24, 27, 0.94);
+            --ex-bar-text: #ececf1;
+            --ex-clear-bg: #27272a;
+            --ex-clear-hover: #38383e;
+            --ex-accent: #ffffff;
+            --ex-active-border: #ffffff;
+            --ex-section-hover: rgba(255, 255, 255, 0.08);
+            --ex-section-border: #ffffff;
+            --ex-card-bg: #1f1f23;
+            --ex-card-border: #333338;
+            --ex-menu-hover: #2a2a30;
+            --ex-scroll-thumb: rgba(255, 255, 255, 0.18);
+            --ex-scroll-thumb-hover: rgba(255, 255, 255, 0.35);
+            --ex-shadow: 0 10px 35px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        /* Invert icons in dark mode */
+        :root.dark:not(.ex-theme-light) .clear-btn img, 
+        :root.dark:not(.ex-theme-light) .lm-btn img,
+        html.dark:not(.ex-theme-light) .clear-btn img, 
+        html.dark:not(.ex-theme-light) .lm-btn img,
+        body.dark:not(.ex-theme-light) .clear-btn img, 
+        body.dark:not(.ex-theme-light) .lm-btn img,
+        html.ex-theme-dark .clear-btn img, 
+        html.ex-theme-dark .lm-btn img { 
             filter: invert(1) !important; 
             opacity: 0.9 !important; 
         }
+        html.ex-theme-light .clear-btn img, 
+        html.ex-theme-light .lm-btn img { 
+            filter: none !important; 
+            opacity: 0.8 !important; 
+        }
 
-        #export-sidebar { position: fixed; top: 70px; right: -360px; width: 340px; height: calc(100vh - 90px); background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.15); z-index: 100; transition: right 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); display: flex; flex-direction: column; color: var(--ex-text-color); overflow: visible; }
+        #export-sidebar { position: fixed; top: 70px; right: -360px; width: 340px; height: calc(100vh - 90px); background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 12px; box-shadow: var(--ex-shadow); z-index: 100; transition: right 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); display: flex; flex-direction: column; color: var(--ex-text-color); overflow: visible; }
         #export-sidebar.visible { right: 15px; } 
         .sidebar-content { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--ex-scroll-thumb) transparent; overflow-x: hidden; }
         .q-group-children { display: none; flex-direction: column; gap: 4px; background: var(--ex-sidebar-bg); border-top: 1px solid var(--ex-border-color); padding: 8px; min-height: 10px; max-height: 40vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ex-scroll-thumb) transparent; }
@@ -1411,40 +1713,36 @@ function addCustomStyles() {
         .export-controls { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
         .footer-text { font-size: 13px; font-weight: 500; opacity: 0.9; }
         .footer-actions { display: flex; gap: 10px; flex-shrink: 0; }
-        .export-btn-word, .export-btn-pdf { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 6px; border: 1px solid var(--ex-border-color); background: var(--ex-clear-bg); cursor: pointer; transition: background-color 0.2s; }
-        .export-btn-word:hover, .export-btn-pdf:hover { background: var(--ex-clear-hover); }
+        .export-btn-docx, .export-btn-pdf { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 6px; border: 1px solid var(--ex-border-color); background: var(--ex-clear-bg); cursor: pointer; transition: background-color 0.2s; }
+        .export-btn-docx:hover, .export-btn-pdf:hover { background: var(--ex-clear-hover); }
         
         .q-group-row { display: flex; flex-direction: column; background: var(--ex-item-bg); border: 1px solid transparent; border-radius: 8px; user-select: none; overflow: hidden; flex-shrink: 0; transition: border-color 0.2s, background-color 0.2s; }
-        
-        .q-group-row.active-folder { border: 2px solid var(--ex-active-border); background-color: var(--ex-sidebar-bg); box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        .q-group-row.active-folder { border: 1.5px solid var(--ex-active-border); background-color: var(--ex-sidebar-bg); box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
         .q-group-row:hover { border-color: #bbb; }
         .q-group-header { display: flex; align-items: center; gap: 10px; padding: 10px; cursor: grab; position: relative; }
         .q-group-row.dragging .q-group-header { opacity: 0.5; background: var(--ex-sidebar-bg); }
         
-        .q-child-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); cursor: grab; flex-shrink: 0; min-height: 30px; transition: transform 0.1s, box-shadow 0.1s; }
-        
+        .q-child-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.03); cursor: grab; flex-shrink: 0; min-height: 30px; transition: transform 0.1s, box-shadow 0.1s; }
         .q-child-row:hover { border-color: var(--ex-active-border); box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
         .q-child-row.dragging { opacity: 0.5; background: var(--ex-item-bg); border-style: dashed; }
-        .handle { width: 28px; height: 28px; background: var(--ex-handle-bg); color: var(--ex-handle-text); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: bold; flex-shrink: 0; pointer-events: none; }
+        .handle { width: 24px; height: 24px; background: var(--ex-clear-bg); color: var(--ex-text-color); border: 1px solid var(--ex-border-color); border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex-shrink: 0; pointer-events: none; }
         .group-info { flex: 1; display: flex; flex-direction: column; pointer-events: auto; min-width: 0; }
         .group-name-wrapper { display: flex; align-items: center; gap: 6px; width: 100%; }
         .group-name-input { font-size: 13px; font-weight: 600; color: var(--ex-text-color); background: transparent; border: 1px solid transparent; padding: 2px 4px; border-radius: 4px; width: 100%; cursor: default; text-overflow: ellipsis; }
         .group-name-input:not([readonly]) { background: var(--ex-sidebar-bg); border-color: var(--ex-active-border); outline: none; cursor: text; box-shadow: 0 0 0 1px var(--ex-active-border); }
         .group-name-input[readonly] { pointer-events: none; user-select: none; }
         .action-cluster { display: flex; gap: 6px; align-items: center; margin-left: auto; }
-        .sidebar-action-btn { width: 28px; height: 28px; min-width: 28px; min-height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 0.2s; box-sizing: border-box; padding: 0; opacity: 1 !important; color: var(--ex-icon-color) !important; background: var(--ex-del-bg); border: 1px solid var(--ex-del-border); }
-        .sidebar-action-btn:hover { background: var(--ex-clear-hover); border-color: #bbb; }
-        .del-btn:hover { background: rgba(239, 68, 70, 0.1); border-color: #ef4146; color: #ef4146 !important; }
-        .del-btn:hover svg { stroke: #ef4146; filter: none !important; }
-        .sidebar-action-btn > * { width: 16px !important; height: 16px !important; display: block; pointer-events: none; }
-        :root:not(.dark) .sidebar-action-btn > * { filter: none; } :root.dark .sidebar-action-btn > * { filter: invert(1); } :root.dark .sidebar-action-btn svg { filter: none; } 
+        .sidebar-action-btn { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s; box-sizing: border-box; padding: 0; color: var(--ex-icon-color) !important; background: var(--ex-clear-bg); border: 1px solid var(--ex-border-color); }
+        .sidebar-action-btn:hover { background: var(--ex-clear-hover); border-color: rgba(255, 255, 255, 0.3); color: #ffffff !important; }
+        .sidebar-action-btn.del-btn:hover { background: rgba(239, 68, 70, 0.15); border-color: #ef4146; color: #ef4146 !important; }
+        .sidebar-action-btn.del-btn:hover svg { stroke: #ef4146; }
+        .sidebar-action-btn svg { display: block; pointer-events: none; stroke: currentColor; }
         .group-subtitle { font-size: 11px; opacity: 0.7; margin-top: 2px; padding-left: 4px; pointer-events: none; }
         .child-box { flex: 1; font-size: 11px; white-space: nowrap !important; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
-        .child-handle { font-size: 10px; font-weight: bold; opacity: 0.5; min-width: 24px; text-align: center; }
-        .del-btn-small { width: 20px; height: 20px; min-width: 20px; min-height: 20px; border: none; background: transparent; opacity: 0.6; color: var(--ex-text-color); transition: all 0.2s; border-radius: 50%; }
-        .del-btn-small:hover { background: rgba(239, 68, 70, 0.1); color: #ef4146; opacity: 1; }
-        :root.dark .del-btn-small > * { filter: none !important; }
-        :root.dark .del-btn-small { filter: drop-shadow(0 0 2px rgba(236, 236, 241, 0.3)); opacity: 0.75; }
+        .child-handle { font-size: 10px; font-weight: 600; opacity: 0.6; min-width: 24px; text-align: center; }
+        .del-btn-small { width: 22px; height: 22px; min-width: 22px; min-height: 22px; border-radius: 6px; border: 1px solid var(--ex-border-color); background: var(--ex-clear-bg); color: var(--ex-text-color); transition: all 0.2s; display: inline-flex; align-items: center; justify-content: center; }
+        .del-btn-small:hover { background: rgba(239, 68, 70, 0.15); border-color: #ef4146; color: #ef4146 !important; }
+        .export-child-btn:hover { background: var(--ex-clear-hover); border-color: rgba(255, 255, 255, 0.3); color: #ffffff !important; }
         .clear-btn { background-color: var(--ex-clear-bg); border: 1px solid var(--ex-border-color); transition: background-color 0.2s; border-radius: 6px; cursor: pointer; }
         .clear-btn:hover { background-color: var(--ex-clear-hover); }
         .msg-checkbox { position: absolute; left: -60px; top: 10px; z-index: 50; cursor: pointer; width: 24px; height: 24px; display: none; color: var(--ex-icon-color); transition: transform 0.1s; }
@@ -1453,10 +1751,15 @@ function addCustomStyles() {
         .msg-checkbox svg { width: 100%; height: 100%; pointer-events: none; }
         body.selection-active .msg-checkbox.selected-number { background: var(--ex-handle-bg); color: var(--ex-handle-text); border-radius: 50%; display: flex !important; align-items: center !important; justify-content: center !important; font-size: 12px; font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,0.2); line-height: 1; padding: 0; }
         .msg-checkbox.selected-number { display: none; }
-        body.selection-active div[data-message-author-role="assistant"] { cursor: pointer; transition: background 0.2s; border-radius: 8px; padding: 4px; }
-        body.selection-active div[data-message-author-role="assistant"]:hover { background-color: rgba(0,0,0,0.04); }
-        :root.dark body.selection-active div[data-message-author-role="assistant"]:hover { background-color: rgba(255,255,255,0.05); }
-        body.selection-active .section-hover-active, body.selection-active .section-selected-active { position: relative !important; box-sizing: border-box !important; }
+        
+        body.selection-active [data-message-author-role="assistant"],
+        body.selection-active article[data-testid^="conversation-turn-"] { cursor: pointer; transition: background 0.2s; border-radius: 8px; padding: 4px; }
+        body.selection-active [data-message-author-role="assistant"]:hover,
+        body.selection-active article[data-testid^="conversation-turn-"]:hover { background-color: rgba(0,0,0,0.04); }
+        :root.dark body.selection-active [data-message-author-role="assistant"]:hover,
+        :root.dark body.selection-active article[data-testid^="conversation-turn-"]:hover { background-color: rgba(255,255,255,0.05); }
+
+        body.selection-active .section-hover-active, body.selection-active .section-selected-active { position: relative !important; box-sizing: border-box !important; overflow: visible !important; }
         body.selection-active :is(p, pre, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .katex-block, .math-display, div.overflow-x-auto).section-hover-active,
         body.selection-active :is(p, pre, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .katex-block, .math-display, div.overflow-x-auto).section-selected-active { display: block !important; width: 100% !important; }
         body.selection-active table.section-hover-active, body.selection-active table.section-selected-active { display: table !important; width: 100% !important; border-collapse: separate !important; margin-left: 0 !important; }
@@ -1466,33 +1769,195 @@ function addCustomStyles() {
         body.selection-active .generated-image-wrapper-active::after { display: none !important; }
         body.selection-active .generated-image-wrapper-active::before { display: none !important; }
         .section-number-badge { display: none; }
-        body.selection-active .section-number-badge { display: flex; position: absolute; top: 0; left: -34px; background: var(--ex-handle-bg); color: var(--ex-handle-text); width: 22px; height: 22px; border-radius: 50%; padding: 0; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; box-shadow: 0 1px 3px rgba(0,0,0,0.2); z-index: 15; pointer-events: auto; cursor: pointer; transform: none; }
-        .generated-image-badge { top: -15px !important; left: -15px !important; z-index: 99999 !important; }
-        .switch { position: relative; display: inline-block; width: 36px; height: 20px; margin-left: 8px; }
+        body.selection-active .section-number-badge { display: inline-flex !important; position: absolute !important; top: 50% !important; left: -44px !important; transform: translateY(-50%) !important; background: var(--ex-handle-bg, #ffffff) !important; color: var(--ex-handle-text, #111827) !important; border: 1.5px solid var(--ex-border-color, #444) !important; min-width: 28px !important; height: 22px !important; border-radius: 6px !important; padding: 0 4px !important; align-items: center !important; justify-content: center !important; font-size: 11px !important; font-weight: 700 !important; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important; z-index: 25 !important; pointer-events: none !important; white-space: nowrap !important; line-height: 1 !important; }
+        .generated-image-badge { top: -15px !important; left: -15px !important; transform: none !important; z-index: 99999 !important; }
+        .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
         .switch input { opacity: 0; width: 0; height: 0; }
-        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #fff; border: 1px solid #ccc; transition: .3s; border-radius: 34px; }
-        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 2px; bottom: 2px; background-color: #000; transition: .3s; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.3); }
-        input:checked + .slider { background-color: #10a37f; border-color: #10a37f; }
-        input:checked + .slider:before { transform: translateX(16px); background-color: #fff; }
-        #global-export-bar { background-color: var(--ex-bar-bg); border: 1px solid var(--ex-border-color); color: var(--ex-bar-text); }
-        #global-export-bar span, #global-export-bar button { color: var(--ex-bar-text); }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--ex-clear-bg); border: 1px solid var(--ex-border-color); transition: .25s; border-radius: 34px; }
+        .slider:before { position: absolute; content: ""; height: 12px; width: 12px; left: 2px; bottom: 2px; background-color: var(--ex-bar-text); transition: .25s; border-radius: 50%; opacity: 0.8; }
+        input:checked + .slider { background-color: var(--ex-active-border); border-color: var(--ex-active-border); }
+        input:checked + .slider:before { transform: translateX(16px); background-color: var(--ex-sidebar-bg); opacity: 1; }
+
+        /* --- SLEEK CAPSULE BAR --- */
+        #global-export-bar {
+            position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 9999;
+            display: flex; align-items: center; gap: 4px; padding: 4px 6px;
+            background: var(--ex-bar-bg); color: var(--ex-bar-text);
+            border: 1px solid var(--ex-border-color); border-radius: 9999px;
+            box-shadow: var(--ex-shadow);
+            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            opacity: 0.88;
+            transition: opacity 0.2s ease, box-shadow 0.2s ease, left 0.6s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+        #global-export-bar:hover, #global-export-bar.active, #global-export-bar:focus-within {
+            opacity: 1; box-shadow: 0 10px 35px rgba(0,0,0,0.22);
+        }
+
+        .capsule-dropdown-wrapper { position: relative; display: flex; align-items: center; }
+
+        .capsule-btn, .capsule-dropdown-btn {
+            display: flex; align-items: center; gap: 6px; padding: 5px 12px;
+            border: none; background: transparent; color: var(--ex-bar-text);
+            font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 9999px;
+            transition: background-color 0.2s, color 0.2s; line-height: 1; user-select: none;
+        }
+        .capsule-btn:hover, .capsule-dropdown-btn:hover, .capsule-dropdown-wrapper:hover .capsule-btn, .capsule-dropdown-wrapper:hover .capsule-dropdown-btn, .capsule-btn.open, .capsule-dropdown-btn.open {
+            background-color: var(--ex-clear-hover);
+        }
+        .capsule-chevron {
+            transition: transform 0.2s ease; opacity: 0.75;
+        }
+        .capsule-dropdown-wrapper:hover .capsule-chevron, .capsule-btn.open .capsule-chevron, .capsule-dropdown-btn.open .capsule-chevron {
+            transform: rotate(180deg); opacity: 1;
+        }
+
+        .capsule-divider {
+            width: 1px; height: 16px; background-color: var(--ex-border-color); margin: 0 2px; opacity: 0.7;
+        }
+
+        .capsule-select-wrapper {
+            display: flex; align-items: center; gap: 6px; padding: 3px 6px;
+            cursor: pointer; user-select: none;
+        }
+        .capsule-select-label {
+            font-size: 12px; font-weight: 600; opacity: 0.85; color: var(--ex-bar-text);
+        }
+
+        .capsule-icon-btn {
+            width: 28px; height: 28px; border-radius: 50%; border: none; background: transparent;
+            color: var(--ex-bar-text); display: flex; align-items: center; justify-content: center;
+            cursor: pointer; opacity: 0.75; transition: opacity 0.2s, background-color 0.2s, transform 0.2s;
+        }
+        .capsule-icon-btn:hover {
+            opacity: 1; background-color: var(--ex-clear-hover); transform: rotate(20deg);
+        }
+
+        /* --- GLOBAL EXPORT DROPDOWN MENU --- */
+        .export-dropdown-popup, .capsule-dropdown-menu {
+            position: absolute; top: calc(100% + 8px); left: 0; min-width: 180px;
+            background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color);
+            border-radius: 12px; padding: 6px; box-shadow: var(--ex-shadow);
+            display: none; flex-direction: column; gap: 4px; z-index: 10000;
+            backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+            animation: exFadeIn 0.15s ease-out;
+        }
+        .capsule-dropdown-wrapper:hover .export-dropdown-popup,
+        .capsule-dropdown-wrapper:hover .capsule-dropdown-menu,
+        .export-dropdown-popup.show,
+        .capsule-dropdown-menu.show {
+            display: flex;
+        }
+        @keyframes exFadeIn {
+            from { opacity: 0; transform: translateY(-4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .export-menu-item, .capsule-dropdown-item {
+            display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+            border-radius: 8px; border: none; background: transparent;
+            color: var(--ex-text-color); cursor: pointer; transition: background-color 0.15s;
+            text-align: left; width: 100%; box-sizing: border-box; text-decoration: none;
+            font-size: 13px; font-weight: 500;
+        }
+        .export-menu-item:hover, .capsule-dropdown-item:hover {
+            background-color: var(--ex-menu-hover);
+        }
+        .export-menu-item .menu-icon {
+            width: 22px; height: 22px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+        }
+        .export-menu-item .menu-text-wrap {
+            display: flex; flex-direction: column; flex: 1; min-width: 0;
+        }
+        .export-menu-item .menu-title {
+            font-size: 13px; font-weight: 600; color: var(--ex-text-color); line-height: 1.2;
+        }
+        .export-menu-item .menu-desc {
+            font-size: 11px; opacity: 0.65; color: var(--ex-text-color); margin-top: 2px;
+        }
+        .export-menu-item .menu-shortcut {
+            font-size: 10px; font-weight: 600; padding: 2px 5px; border-radius: 4px;
+            background: var(--ex-clear-bg); border: 1px solid var(--ex-border-color);
+            opacity: 0.7; margin-left: auto; color: var(--ex-text-color);
+        }
+
+        /* --- THEME SELECTOR BUTTONS IN PREFERENCES --- */
+        .theme-switch-group {
+            display: flex; background: var(--ex-clear-bg); border: 1px solid var(--ex-border-color);
+            border-radius: 6px; padding: 2px; gap: 2px;
+        }
+        .theme-pill-btn {
+            border: none; background: transparent; color: var(--ex-text-color);
+            font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 4px;
+            cursor: pointer; transition: background-color 0.15s, color 0.15s; opacity: 0.8;
+        }
+        .theme-pill-btn.active {
+            background: var(--ex-card-bg); color: var(--ex-text-color);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-weight: 700; opacity: 1;
+        }
+
+        /* --- LOCAL RESPONSE EXPORT BUTTON & DROPDOWN --- */
+        .custom-local-export-wrapper {
+            position: relative; display: inline-flex; align-items: center; margin-left: 6px;
+        }
+        .custom-local-export-btn {
+            display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px;
+            border-radius: 6px; border: 1px solid transparent; background: transparent;
+            color: var(--ex-text-color); font-size: 12px; font-weight: 500; cursor: pointer;
+            transition: all 0.2s; opacity: 0.75;
+        }
+        .custom-local-export-btn:hover, .custom-local-export-wrapper:hover .custom-local-export-btn {
+            opacity: 1; background: var(--ex-clear-hover); border-color: var(--ex-border-color);
+        }
+        .custom-local-export-btn .local-btn-icon {
+            width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center;
+        }
+        .custom-local-export-btn .local-btn-chevron {
+            opacity: 0.6; transition: transform 0.2s;
+        }
+        .custom-local-export-wrapper:hover .local-btn-chevron {
+            transform: rotate(180deg); opacity: 1;
+        }
+        .custom-local-export-menu {
+            position: absolute; bottom: calc(100% + 6px); left: 0; min-width: 130px;
+            background: var(--ex-card-bg); border: 1px solid var(--ex-border-color);
+            border-radius: 8px; padding: 4px; box-shadow: var(--ex-shadow);
+            display: none; flex-direction: column; gap: 2px; z-index: 1000;
+            backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+            animation: exFadeIn 0.15s ease-out;
+        }
+        .custom-local-export-wrapper:hover .custom-local-export-menu,
+        .custom-local-export-menu.show {
+            display: flex;
+        }
+        .custom-local-menu-item, .custom-local-export-item {
+            display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+            border-radius: 5px; border: none; background: transparent;
+            color: var(--ex-text-color); font-size: 12px; font-weight: 600;
+            cursor: pointer; transition: background-color 0.15s; text-align: left; width: 100%; box-sizing: border-box;
+        }
+        .custom-local-menu-item:hover, .custom-local-export-item:hover {
+            background-color: var(--ex-menu-hover);
+        }
+        .custom-local-menu-item .menu-icon, .custom-local-export-item .menu-icon {
+            width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
+        }
+
         .anim-target { transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease; }
-        .settings-popup { position: absolute; top: 110%; right: 0; background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 8px; padding: 12px; width: 240px; box-shadow: 0 4px 15px rgba(0,0,0,0.2); display: none; z-index: 1000; }
+        .settings-popup { position: absolute; top: calc(100% + 8px); right: 0; background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 12px; padding: 14px; width: 280px; box-shadow: var(--ex-shadow); display: none; z-index: 10000; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); animation: exFadeIn 0.15s ease-out; }
         .settings-popup.show { display: block; }
-        .settings-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 500; }
+        .settings-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 500; color: var(--ex-text-color); }
         .settings-hint { font-size: 11px; opacity: 0.7; margin-top: 4px; line-height: 1.3; }
     `;
     document.head.appendChild(style);
 }
 
 function getSectionId(parentMsgId, sectionElement) {
-    const turnContainer = sectionElement.closest('article') || 
-                          sectionElement.closest('.agent-turn') || 
-                          sectionElement.closest('div[data-message-author-role="assistant"]');
+    const turnContainer = getAssistantMessageFromNode(sectionElement) || 
+                          sectionElement.closest('article') || 
+                          sectionElement.closest('.agent-turn');
     if (!turnContainer) return null;
 
     let tag = sectionElement.tagName.toLowerCase();
-    
     
     if (sectionElement.classList.contains('katex-display')) tag = 'katex';
     if (sectionElement.tagName.toLowerCase() === 'table') tag = 'table';
@@ -1501,15 +1966,12 @@ function getSectionId(parentMsgId, sectionElement) {
     let uniqueSuffix = "";
     let globalIndex = -1;
 
-    
     if (tag === 'gen-img') {
         const allGen = Array.from(turnContainer.querySelectorAll('.group\\/imagegen-image'));
         globalIndex = allGen.indexOf(sectionElement);
         uniqueSuffix = `gen_${globalIndex}`;
     } 
-    
     else {
-        
         let selector = tag;
         if(tag === 'katex') selector = '.katex-display';
         if(tag === 'table') selector = 'table';
@@ -1526,9 +1988,9 @@ function getSectionId(parentMsgId, sectionElement) {
             }
             uniqueSuffix = "img_" + Math.abs(hash);
         } else {
-            
             const clone = sectionElement.cloneNode(true);
             clone.querySelectorAll('.section-number-badge, .msg-checkbox').forEach(el => el.remove());
+            cleanSourceCitations(clone);
             uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
         }
     }
@@ -1539,8 +2001,7 @@ function getSectionId(parentMsgId, sectionElement) {
 }
 
 function updateSectionVisuals() {
-    
-    if (!isSectionSelectionEnabled) {
+    if (!isSelectionMode) {
         document.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         document.querySelectorAll('.section-number-badge').forEach(el => el.remove());
         return;
@@ -1554,30 +2015,20 @@ function updateSectionVisuals() {
     const itemNumberMap = getItemNumberMap(currentItems, folders); 
     const selectedIds = new Set(currentItems.map(i => i.uniqueId));
 
-    
-    const turns = document.querySelectorAll('div[data-message-author-role="assistant"]');
+    const turns = getAssistantMessages();
 
     turns.forEach(msgBlock => {
         const msgId = getStableMessageId(msgBlock);
-        
-        
         const isParentSelected = selectedIds.has(msgId);
-
-        
         const allSelectables = Array.from(msgBlock.querySelectorAll(SECTION_SELECTORS));
-        
-        
-        const validSelectables = allSelectables.filter(el => !isNestedInList(el, allSelectables));
 
-        validSelectables.forEach(block => {
-            
+        allSelectables.forEach(block => {
             const secId = getSectionId(msgId, block);
             if (!secId) return;
 
             const badgeText = itemNumberMap.get(secId);
             const isSelected = !!badgeText || isParentSelected;
 
-            
             if (isSelected) {
                 if (block.classList.contains('group/imagegen-image')) block.classList.add('generated-image-wrapper-active');
                 else block.classList.add('section-selected-active');
@@ -1586,7 +2037,6 @@ function updateSectionVisuals() {
                 else block.classList.remove('section-selected-active');
             }
 
-            
             let badge = block.querySelector(':scope > .section-number-badge');
             if (badgeText && !isParentSelected) {
                 if (!badge) {
@@ -1604,11 +2054,10 @@ function updateSectionVisuals() {
 }
 
 function scanMessagesForCheckboxes() {
-    
     let activeList = lists.find(l => l.id === activeListId);
     if (!activeList && lists.length > 0) activeList = lists[0];
 
-    const messageBlocks = document.querySelectorAll('div[data-message-author-role="assistant"]');
+    const messageBlocks = getAssistantMessages();
     const currentItems = activeList ? activeList.items : [];
     
     
@@ -1656,7 +2105,7 @@ function scanMessagesForCheckboxes() {
         }
     });
 
-    if (isSectionSelectionEnabled) {
+    if (isSelectionMode) {
         updateSectionVisuals();
     }
 }
@@ -1665,7 +2114,9 @@ function createCheckboxForMsg(msg) {
     const cb = document.createElement('div');
     cb.className = 'msg-checkbox';
     cb.innerHTML = SVG_CHECK_BLANK; 
-    if(getComputedStyle(msg).position === 'static') msg.style.position = 'relative';
+    if (msg.style.position !== 'relative' && msg.style.position !== 'absolute') {
+        msg.style.position = 'relative';
+    }
     
     msg.appendChild(cb);
     cb.addEventListener('click', (e) => { 
@@ -1680,44 +2131,64 @@ function addGlobalButtons() {
 
     const globalContainer = document.createElement("div");
     globalContainer.id = 'global-export-bar';
-    globalContainer.style.cssText = `
-        position: fixed; top: 7px; left: 50%; transform: translateX(-50%); z-index: 9999;
-        display: flex; gap: 15px; padding: 2px 10px; border-radius: 8px; 
-        box-shadow: 0 4px 10px rgba(0,0,0,0.5); align-items: center;
-    `;
+    globalContainer.className = 'capsule-bar';
 
-    // --- UPDATED LOGIC HERE ---
     const isMac = typeof navigator !== 'undefined' && navigator.platform.toUpperCase().indexOf('MAC') >= 0;
     const modPrefix = isMac ? "Opt + " : "Alt + ";
-    
-    // Updated fmtKey to include the modifier prefix
     const fmtKey = (code) => code ? modPrefix + code.replace('Key', '').replace('Digit', '') : '?';
-    // --------------------------
+
+    const currentTheme = globalSettings.theme || 'auto';
 
     globalContainer.innerHTML = `
-        <span style="font-size: 14px; font-weight: 600;">Export Chat:</span>
-        <button class="global-btn-word flex items-center gap-2 transition-colors" title="Export Full Chat to Docx" style="padding: 4px 8px; border-radius: 4px;">
-            <div class="anim-target" style="width:24px; height:24px; display:flex; align-items:center; justify-content:center;">${WORD_ICON_SVG}</div>
-            <span style="font-size: 14px; font-weight: 500;">DOCX</span>
-        </button>
-        <div style="width: 1px; height: 20px; background-color: #4d4d4f;"></div>
-        <button class="global-btn-pdf flex items-center gap-2 transition-colors" title="Export Full Chat to PDF" style="padding: 4px 8px; border-radius: 4px;">
-            <div class="anim-target" style="width:24px; height:24px; display:flex; align-items:center; justify-content:center;">${PDF_ICON_SVG}</div>
-            <span style="font-size: 14px; font-weight: 500;">PDF</span>
-        </button>
-        <div style="width: 1px; height: 20px; background-color: #4d4d4f; margin-left:10px;"></div>
-        <div style="display:flex; align-items:center; margin-left:5px;">
-            <span style="font-size:14px; font-weight:500; margin-right: 4px;">Select</span>
+        <div class="capsule-dropdown-wrapper" id="global-export-dropdown-wrapper">
+            <button class="capsule-dropdown-btn" id="global-export-dropdown-btn" title="Export Full Chat" type="button">
+                <span class="capsule-status-target" style="display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px;">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                </span>
+                <span style="font-weight:600; font-size:13px; letter-spacing:0.2px;">Export</span>
+                <span class="capsule-chevron" style="display:inline-flex; align-items:center;">${CHEVRON_DOWN_SVG}</span>
+            </button>
+            <div class="capsule-dropdown-menu" id="global-export-dropdown-menu">
+                <div class="capsule-dropdown-item global-btn-docx" title="Export Full Chat to DOCX">
+                    <span class="anim-target" style="width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center;">${DOCX_ICON_SVG}</span>
+                    <span style="font-weight:500;">DOCX</span>
+                </div>
+                <div class="capsule-dropdown-item global-btn-pdf" title="Export Full Chat to PDF">
+                    <span class="anim-target" style="width:20px; height:20px; display:inline-flex; align-items:center; justify-content:center;">${PDF_ICON_SVG}</span>
+                    <span style="font-weight:500;">PDF Document</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="capsule-divider"></div>
+
+        <div style="display:flex; align-items:center; gap:6px;">
+            <span style="font-size:13px; font-weight:500;">Select</span>
             <label class="switch"><input type="checkbox" id="selection-toggle"><span class="slider"></span></label>
         </div>
-        
-        <div style="position:relative; margin-left:10px; display:flex; align-items:center;">
-            <button id="global-settings-btn" class="transition-colors hover:bg-gray-700 rounded flex items-center justify-center" style="color:var(--ex-bar-text); opacity:0.7; cursor:pointer; padding:4px; width:26px; height:26px; border:none; background:transparent; display:flex; align-items:center; justify-content:center;">
+
+        <div class="capsule-divider"></div>
+
+        <div style="position:relative; display:flex; align-items:center;">
+            <button id="global-settings-btn" class="capsule-icon-btn" title="Preferences" type="button">
                 ${SETTINGS_ICON_SVG}
             </button>
-            <div id="global-settings-popup" class="settings-popup" style="width: 280px;">
-                <div class="settings-header" style="font-weight:700; margin-bottom:10px; padding-bottom:5px; border-bottom:1px solid var(--ex-border-color);">Preferences</div>
-                
+            <div id="global-settings-popup" class="settings-popup" style="width: 290px;">
+                <div class="settings-header" style="font-weight:700; margin-bottom:12px; padding-bottom:6px; border-bottom:1px solid var(--ex-border-color); display:flex; justify-content:space-between; align-items:center;">
+                    <span>Preferences</span>
+                </div>
+
+                <div class="settings-row" style="margin-bottom:14px; flex-direction:column; align-items:stretch; gap:6px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span style="font-weight:600; font-size:13px;">Appearance</span>
+                    </div>
+                    <div class="theme-toggle-group" style="display:flex; gap:4px; background:var(--ex-bg-hover); padding:3px; border-radius:6px; border:1px solid var(--ex-border-color);">
+                        <button class="theme-btn ${currentTheme === 'auto' ? 'active' : ''}" data-theme="auto" type="button" style="flex:1; padding:4px 6px; font-size:11px; font-weight:600; border:none; border-radius:4px; cursor:pointer; background:${currentTheme === 'auto' ? 'var(--ex-item-bg)' : 'transparent'}; color:var(--ex-text); box-shadow:${currentTheme === 'auto' ? '0 1px 3px rgba(0,0,0,0.15)' : 'none'};">Auto</button>
+                        <button class="theme-btn ${currentTheme === 'light' ? 'active' : ''}" data-theme="light" type="button" style="flex:1; padding:4px 6px; font-size:11px; font-weight:600; border:none; border-radius:4px; cursor:pointer; background:${currentTheme === 'light' ? 'var(--ex-item-bg)' : 'transparent'}; color:var(--ex-text); box-shadow:${currentTheme === 'light' ? '0 1px 3px rgba(0,0,0,0.15)' : 'none'};">Light</button>
+                        <button class="theme-btn ${currentTheme === 'dark' ? 'active' : ''}" data-theme="dark" type="button" style="flex:1; padding:4px 6px; font-size:11px; font-weight:600; border:none; border-radius:4px; cursor:pointer; background:${currentTheme === 'dark' ? 'var(--ex-item-bg)' : 'transparent'}; color:var(--ex-text); box-shadow:${currentTheme === 'dark' ? '0 1px 3px rgba(0,0,0,0.15)' : 'none'};">Dark</button>
+                    </div>
+                </div>
+
                 <div class="settings-row" style="margin-bottom:12px; align-items: flex-start;">
                     <div style="display:flex; flex-direction:column; line-height:1.2;">
                         <span style="font-weight:600;">Select Sections</span>
@@ -1729,7 +2200,7 @@ function addGlobalButtons() {
                     </label>
                 </div>
                 
-                <div class="settings-row" style="margin-bottom:15px;">
+                <div class="settings-row" style="margin-bottom:12px;">
                     <span>Show Startup Tooltip</span>
                     <label class="switch" style="transform:scale(0.8);">
                         <input type="checkbox" id="tooltip-toggle">
@@ -1745,7 +2216,7 @@ function addGlobalButtons() {
                     </label>
                 </div>
                 
-                <div class="settings-row" style="margin-bottom:15px;">
+                <div class="settings-row" style="margin-bottom:12px;">
                     <span>Open Preview in New Tab</span>
                     <label class="switch" style="transform:scale(0.8);">
                         <input type="checkbox" id="preview-tab-toggle">
@@ -1753,7 +2224,7 @@ function addGlobalButtons() {
                     </label>
                 </div>
                 
-                <div class="settings-row" style="margin-bottom:15px;">
+                <div class="settings-row" style="margin-bottom:12px;">
                     <span>Remove Horizontal Lines</span>
                     <label class="switch" style="transform:scale(0.8);">
                         <input type="checkbox" id="separators-toggle">
@@ -1761,7 +2232,7 @@ function addGlobalButtons() {
                     </label>
                 </div>
                 
-                <div class="settings-row" style="margin-bottom:15px;">
+                <div class="settings-row" style="margin-bottom:12px;">
                     <span>Remove Emojis</span>
                     <label class="switch" style="transform:scale(0.8);">
                         <input type="checkbox" id="emojis-toggle">
@@ -1769,10 +2240,21 @@ function addGlobalButtons() {
                     </label>
                 </div>
 
-                <div class="settings-row" style="margin-bottom:15px;">
-                    <span>Convert LaTeX Arrays to Word Tables</span>
+                <div class="settings-row" style="margin-bottom:12px;">
+                    <span>Convert LaTeX Arrays to DOCX Tables</span>
                     <label class="switch" style="transform:scale(0.8);">
                         <input type="checkbox" id="latex-table-toggle">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div class="settings-row" style="margin-bottom:12px;">
+                    <div>
+                        <span>Ignore my prompts</span>
+                        <div style="font-size:10px; opacity:0.6;">Export only ChatGPT responses</div>
+                    </div>
+                    <label class="switch" style="transform:scale(0.8); margin-top:2px;">
+                        <input type="checkbox" id="ignore-prompts-toggle">
                         <span class="slider"></span>
                     </label>
                 </div>
@@ -1781,17 +2263,16 @@ function addGlobalButtons() {
                 <div class="settings-row" style="margin-bottom:8px;">
                     <button id="export-backup-btn" style="width:100%; padding:6px; font-size:12px; background:var(--ex-item-bg); border:1px solid var(--ex-border-color); border-radius:4px; cursor:pointer; font-weight:600; color:var(--ex-text);">Export Backup (JSON)</button>
                 </div>
-                <div class="settings-row" style="margin-bottom:15px;">
+                <div class="settings-row" style="margin-bottom:12px;">
                     <button id="import-backup-btn" style="width:100%; padding:6px; font-size:12px; background:var(--ex-item-bg); border:1px solid var(--ex-border-color); border-radius:4px; cursor:pointer; font-weight:600; color:var(--ex-text);">Import Backup (JSON)</button>
                     <input type="file" id="import-backup-input" accept=".json" style="display:none;">
                 </div>
 
-
                 <div style="font-size:12px; font-weight:600; opacity:0.8; margin-bottom:8px; border-top:1px solid var(--ex-border-color); padding-top:10px;">KEYBOARD SHORTCUTS (${modPrefix.trim()})</div>
                 
                 <div class="shortcut-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
-                    <span style="font-size:13px;">Export Word</span>
-                    <button class="shortcut-btn" data-action="word" style="font-size:12px; font-weight:bold; padding:4px 8px; border-radius:4px; border:1px solid var(--ex-border-color); background:var(--ex-item-bg); min-width:40px; cursor:pointer;">${fmtKey(globalSettings.shortcuts.word)}</button>
+                    <span style="font-size:13px;">Export DOCX</span>
+                    <button class="shortcut-btn" data-action="docx" style="font-size:12px; font-weight:bold; padding:4px 8px; border-radius:4px; border:1px solid var(--ex-border-color); background:var(--ex-item-bg); min-width:40px; cursor:pointer;">${fmtKey(globalSettings.shortcuts.docx || 'KeyW')}</button>
                 </div>
                 <div class="shortcut-row" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
                     <span style="font-size:13px;">Export PDF</span>
@@ -1807,159 +2288,246 @@ function addGlobalButtons() {
 
     document.body.appendChild(globalContainer);
 
-    // --- Button Event Listeners ---
-    globalContainer.querySelector('.global-btn-word').addEventListener('click', (e) => {
-        activeExportBtn = e.currentTarget.querySelector('.anim-target'); activeExportFormat = 'word'; exportFullChat('word');
-    });
-    globalContainer.querySelector('.global-btn-pdf').addEventListener('click', (e) => {
-        activeExportBtn = e.currentTarget.querySelector('.anim-target'); activeExportFormat = 'pdf'; exportFullChat('pdf');
-    });
+    // --- Dropdown Menu & Button Event Listeners ---
+    const dropBtn = document.getElementById('global-export-dropdown-btn');
+    const dropMenu = document.getElementById('global-export-dropdown-menu');
+
+    if (dropBtn && dropMenu) {
+        dropBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            dropMenu.classList.toggle('show');
+        });
+    }
+
+    const docxItem = globalContainer.querySelector('.global-btn-docx');
+    if (docxItem) {
+        docxItem.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (dropMenu) dropMenu.classList.remove('show');
+            activeExportBtn = globalContainer.querySelector('.capsule-status-target') || docxItem.querySelector('.anim-target');
+            activeExportFormat = 'docx';
+            exportFullChat('docx');
+        });
+    }
+
+    const pdfItem = globalContainer.querySelector('.global-btn-pdf');
+    if (pdfItem) {
+        pdfItem.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (dropMenu) dropMenu.classList.remove('show');
+            activeExportBtn = globalContainer.querySelector('.capsule-status-target') || pdfItem.querySelector('.anim-target');
+            activeExportFormat = 'pdf';
+            exportFullChat('pdf');
+        });
+    }
 
     const toggle = document.getElementById('selection-toggle');
-    toggle.checked = isSelectionMode;
-    toggle.addEventListener('change', (e) => {
-        isSelectionMode = e.target.checked;
-        saveState();
-        toggleSelectionModeUI();
-    });
+    if (toggle) {
+        toggle.checked = isSelectionMode;
+        toggle.addEventListener('change', (e) => {
+            isSelectionMode = e.target.checked;
+            saveState();
+            toggleSelectionModeUI();
+        });
+    }
 
     // Settings Menu
     const settingsBtn = document.getElementById('global-settings-btn');
     const settingsPopup = document.getElementById('global-settings-popup');
     
-    settingsBtn.addEventListener('click', (e) => { e.stopPropagation(); settingsPopup.classList.toggle('show'); });
+    if (settingsBtn && settingsPopup) {
+        settingsBtn.addEventListener('click', (e) => { 
+            e.stopPropagation(); 
+            settingsPopup.classList.toggle('show'); 
+        });
+    }
+
     document.addEventListener('click', (e) => { 
         if(!e.target.closest('#global-settings-popup') && !e.target.closest('#global-settings-btn')) {
-            settingsPopup.classList.remove('show');
+            if (settingsPopup) settingsPopup.classList.remove('show');
             if(isRecordingShortcut) isRecordingShortcut = false; 
         }
+        if(!e.target.closest('#global-export-dropdown-wrapper')) {
+            if (dropMenu) dropMenu.classList.remove('show');
+        }
+        if(!e.target.closest('.custom-local-export-wrapper')) {
+            document.querySelectorAll('.custom-local-export-menu.show').forEach(m => m.classList.remove('show'));
+        }
+    });
+
+    // Theme Toggle Buttons
+    const themeBtns = globalContainer.querySelectorAll('.theme-btn');
+    themeBtns.forEach(tBtn => {
+        tBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const selectedTheme = tBtn.dataset.theme;
+            globalSettings.theme = selectedTheme;
+            applyTheme(selectedTheme);
+            saveState();
+            themeBtns.forEach(b => {
+                const isActive = b.dataset.theme === selectedTheme;
+                b.classList.toggle('active', isActive);
+                b.style.background = isActive ? 'var(--ex-item-bg)' : 'transparent';
+                b.style.boxShadow = isActive ? '0 1px 3px rgba(0,0,0,0.15)' : 'none';
+            });
+        });
     });
     
     // Toggles
     const sectionToggle = document.getElementById('section-select-toggle');
-    sectionToggle.checked = isSectionSelectionEnabled;
-    sectionToggle.addEventListener('change', (e) => {
-        isSectionSelectionEnabled = e.target.checked;
-        saveState();
-        if(isSectionSelectionEnabled && !isSelectionMode) {
-            isSelectionMode = true; toggle.checked = true; toggleSelectionModeUI();
-        }
-        scanMessagesForCheckboxes(); 
-    });
+    if (sectionToggle) {
+        sectionToggle.checked = isSectionSelectionEnabled;
+        sectionToggle.addEventListener('change', (e) => {
+            isSectionSelectionEnabled = e.target.checked;
+            saveState();
+            if(isSectionSelectionEnabled && !isSelectionMode) {
+                isSelectionMode = true; 
+                if (toggle) toggle.checked = true; 
+                toggleSelectionModeUI();
+            }
+            scanMessagesForCheckboxes(); 
+            updateSectionVisuals();
+        });
+    }
 
     const tooltipToggle = document.getElementById('tooltip-toggle');
-    tooltipToggle.checked = globalSettings.showTooltip;
-    tooltipToggle.addEventListener('change', (e) => { globalSettings.showTooltip = e.target.checked; saveState(); });
+    if (tooltipToggle) {
+        tooltipToggle.checked = globalSettings.showTooltip;
+        tooltipToggle.addEventListener('change', (e) => { globalSettings.showTooltip = e.target.checked; saveState(); });
+    }
 
     const previewToggle = document.getElementById('preview-btn-toggle');
-    previewToggle.checked = globalSettings.enablePreview;
-    previewToggle.addEventListener('change', (e) => {
-        globalSettings.enablePreview = e.target.checked;
-        const btn = document.getElementById('btn-toggle-preview');
-        if (btn) btn.style.display = globalSettings.enablePreview ? 'flex' : 'none';
-        if (!globalSettings.enablePreview && isPreviewMode) {
-            isPreviewMode = false;
-            if(btn) btn.querySelector('img').src = chrome.runtime.getURL(PATH_PREVIEW_ON);
-            updateQueueUI();
-        }
-        saveState();
-    });
+    if (previewToggle) {
+        previewToggle.checked = globalSettings.enablePreview;
+        previewToggle.addEventListener('change', (e) => {
+            globalSettings.enablePreview = e.target.checked;
+            const btn = document.getElementById('btn-toggle-preview');
+            if (btn) btn.style.display = globalSettings.enablePreview ? 'flex' : 'none';
+            if (!globalSettings.enablePreview && isPreviewMode) {
+                isPreviewMode = false;
+                if(btn) btn.querySelector('img').src = chrome.runtime.getURL(PATH_PREVIEW_ON);
+                updateQueueUI();
+            }
+            saveState();
+        });
+    }
 
     // Separators Toggle
     const separatorsToggle = document.getElementById('separators-toggle');
-    separatorsToggle.checked = globalSettings.removeHorizontalLines;
-    separatorsToggle.addEventListener('change', (e) => {
-        globalSettings.removeHorizontalLines = e.target.checked;
-        saveState();
-    });
+    if (separatorsToggle) {
+        separatorsToggle.checked = globalSettings.removeHorizontalLines;
+        separatorsToggle.addEventListener('change', (e) => {
+            globalSettings.removeHorizontalLines = e.target.checked;
+            saveState();
+        });
+    }
 
     // Emojis Toggle
     const emojisToggle = document.getElementById('emojis-toggle');
-    emojisToggle.checked = globalSettings.removeEmojis;
-    emojisToggle.addEventListener('change', (e) => {
-        globalSettings.removeEmojis = e.target.checked;
-        saveState();
-    });
+    if (emojisToggle) {
+        emojisToggle.checked = globalSettings.removeEmojis;
+        emojisToggle.addEventListener('change', (e) => {
+            globalSettings.removeEmojis = e.target.checked;
+            saveState();
+        });
+    }
 
     // Parse LaTeX Table Toggle
     const latexTableToggle = document.getElementById('latex-table-toggle');
-    latexTableToggle.checked = globalSettings.parseLatexTable;
-    latexTableToggle.addEventListener('change', (e) => {
-        globalSettings.parseLatexTable = e.target.checked;
-        saveState();
-    });
+    if (latexTableToggle) {
+        latexTableToggle.checked = globalSettings.parseLatexTable;
+        latexTableToggle.addEventListener('change', (e) => {
+            globalSettings.parseLatexTable = e.target.checked;
+            saveState();
+        });
+    }
+
+    // Ignore My Prompts Toggle
+    const ignorePromptsToggle = document.getElementById('ignore-prompts-toggle');
+    if (ignorePromptsToggle) {
+        ignorePromptsToggle.checked = globalSettings.ignoreUserPrompts;
+        ignorePromptsToggle.addEventListener('change', (e) => {
+            globalSettings.ignoreUserPrompts = e.target.checked;
+            saveState();
+        });
+    }
 
     // Backup & Restore
     const exportBackupBtn = document.getElementById('export-backup-btn');
-    exportBackupBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const backupData = {
-            lists: lists,
-            activeListId: activeListId,
-            isSelectionMode: isSelectionMode,
-            isSectionSelectionEnabled: isSectionSelectionEnabled,
-            exportScopeId: exportScopeId,
-            settings: globalSettings
-        };
-        const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
-        const downloadAnchorNode = document.createElement('a');
-        downloadAnchorNode.setAttribute("href", dataStr);
-        downloadAnchorNode.setAttribute("download", "chatgpt_document_suite_backup.json");
-        document.body.appendChild(downloadAnchorNode);
-        downloadAnchorNode.click();
-        downloadAnchorNode.remove();
-    });
+    if (exportBackupBtn) {
+        exportBackupBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const backupData = {
+                lists: lists,
+                activeListId: activeListId,
+                isSelectionMode: isSelectionMode,
+                isSectionSelectionEnabled: isSectionSelectionEnabled,
+                exportScopeId: exportScopeId,
+                settings: globalSettings
+            };
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
+            const downloadAnchorNode = document.createElement('a');
+            downloadAnchorNode.setAttribute("href", dataStr);
+            downloadAnchorNode.setAttribute("download", "chatgpt_document_suite_backup.json");
+            document.body.appendChild(downloadAnchorNode);
+            downloadAnchorNode.click();
+            downloadAnchorNode.remove();
+        });
+    }
 
     const importBackupBtn = document.getElementById('import-backup-btn');
     const importBackupInput = document.getElementById('import-backup-input');
-    importBackupBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        importBackupInput.click();
-    });
-    importBackupInput.addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = (event) => {
-            try {
-                const parsed = JSON.parse(event.target.result);
-                if (parsed.lists && parsed.settings) {
-                    chrome.storage.local.set({
-                        lists: parsed.lists,
-                        activeListId: parsed.activeListId || parsed.lists[0]?.id || 'default',
-                        isSelectionMode: parsed.isSelectionMode || false,
-                        isSectionSelectionEnabled: parsed.isSectionSelectionEnabled || false,
-                        exportScopeId: parsed.exportScopeId || 'all',
-                        visible_settings: parsed.settings
-                    }, () => {
-                        alert("Backup imported successfully! Reloading page to apply changes...");
-                        location.reload();
-                    });
-                } else {
-                    alert("Invalid backup file format.");
+    if (importBackupBtn && importBackupInput) {
+        importBackupBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            importBackupInput.click();
+        });
+        importBackupInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const parsed = JSON.parse(event.target.result);
+                    if (parsed.lists && parsed.settings) {
+                        chrome.storage.local.set({
+                            lists: parsed.lists,
+                            activeListId: parsed.activeListId || parsed.lists[0]?.id || 'default',
+                            isSelectionMode: parsed.isSelectionMode || false,
+                            isSectionSelectionEnabled: parsed.isSectionSelectionEnabled || false,
+                            exportScopeId: parsed.exportScopeId || 'all',
+                            visible_settings: parsed.settings
+                        }, () => {
+                            alert("Backup imported successfully! Reloading page to apply changes...");
+                            location.reload();
+                        });
+                    } else {
+                        alert("Invalid backup file format.");
+                    }
+                } catch (err) {
+                    alert("Error parsing backup file.");
                 }
-            } catch (err) {
-                alert("Error parsing backup file.");
-            }
-        };
-        reader.readAsText(file);
-    });
+            };
+            reader.readAsText(file);
+        });
+    }
 
-    // New Tab Preview Toggle - FIXED "Soft Lock"
+    // New Tab Preview Toggle
     const previewTabToggle = document.getElementById('preview-tab-toggle');
-    previewTabToggle.checked = globalSettings.previewInTab;
-    previewTabToggle.addEventListener('change', (e) => {
-        globalSettings.previewInTab = e.target.checked;
-        saveState();
-        
-        // FIX: If we are currently in sidebar preview mode, exit it immediately
-        if (isPreviewMode) {
-            isPreviewMode = false;
-            const btn = document.getElementById('btn-toggle-preview');
-            if(btn) btn.querySelector('img').src = chrome.runtime.getURL(PATH_PREVIEW_ON);
-            updateQueueUI();
-        }
-    });
+    if (previewTabToggle) {
+        previewTabToggle.checked = globalSettings.previewInTab;
+        previewTabToggle.addEventListener('change', (e) => {
+            globalSettings.previewInTab = e.target.checked;
+            saveState();
+            
+            if (isPreviewMode) {
+                isPreviewMode = false;
+                const btn = document.getElementById('btn-toggle-preview');
+                if(btn) btn.querySelector('img').src = chrome.runtime.getURL(PATH_PREVIEW_ON);
+                updateQueueUI();
+            }
+        });
+    }
 
     // Shortcut Recording logic
     const shortcutBtns = globalContainer.querySelectorAll('.shortcut-btn');
@@ -1972,7 +2540,7 @@ function addGlobalButtons() {
                 b.style.borderColor = 'var(--ex-border-color)'; b.style.color = '';
             });
             isRecordingShortcut = true;
-            btn.innerText = '...'; btn.style.borderColor = '#10a37f'; btn.style.color = '#10a37f';
+            btn.innerText = '...'; btn.style.borderColor = 'var(--ex-active-border)'; btn.style.color = 'var(--ex-active-border)';
             
             const handleRecord = (ev) => {
                 ev.preventDefault(); ev.stopPropagation();
@@ -2036,18 +2604,12 @@ function openPreviewInNewTab() {
     });
 }
 
-function createCheckboxForMsg(msg) {
-    const cb = document.createElement('div');
-    cb.className = 'msg-checkbox';
-    if(getComputedStyle(msg).position === 'static') msg.style.position = 'relative';
-    msg.appendChild(cb);
-    cb.addEventListener('click', (e) => { e.stopPropagation(); toggleSelection(msg, cb); });
-    return cb;
-}
-
 async function urlToBase64(url) {
     try {
-        const response = await fetch(url);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 3000);
+        const response = await fetch(url, { signal: controller.signal });
+        clearTimeout(timeoutId);
         const blob = await response.blob();
         return new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -2064,19 +2626,35 @@ async function urlToBase64(url) {
 async function exportFullChat(format) {
     if(isExportInProgress) return;
     
-    const messageBlocks = Array.from(document.querySelectorAll('div[data-message-author-role="assistant"]'));
+    const messageBlocks = getAssistantMessages();
     if(messageBlocks.length === 0) return;
 
     isExportInProgress = true;
 
     try {
         let fullHtml = "";
-        for (let i = 0; i < messageBlocks.length; i++) {
-            const msgBlock = messageBlocks[i];
-            const richContent = await getRichMessageContentAsync(msgBlock);
-            fullHtml += `<div class="response-block" style="margin-bottom: 20px;">${richContent}</div>`;
-            if (i < messageBlocks.length - 1) {
-                fullHtml += `<hr class="chat-separator" style="margin: 20px 0; border: 0; border-top: 1px solid #ccc;">`;
+        const userBlocks = (!globalSettings.ignoreUserPrompts) ? getUserMessages() : [];
+        const maxTurns = Math.max(userBlocks.length, messageBlocks.length);
+
+        for (let i = 0; i < maxTurns; i++) {
+            if (!globalSettings.ignoreUserPrompts && i < userBlocks.length) {
+                const userText = userBlocks[i].innerText?.trim() || userBlocks[i].textContent?.trim() || "";
+                if (userText) {
+                    fullHtml += `
+                        <div class="user-prompt-card" style="margin: 16px 0 14px 0; padding: 10px 14px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; page-break-inside: avoid;">
+                            <div class="user-prompt-badge" style="display: block; color: #64748b; font-weight: 600; font-size: 7.5pt; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 4px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">USER</div>
+                            <div class="user-prompt-text" style="font-size: 10pt; font-weight: 500; color: #1e293b; line-height: 1.5;">${escapeHtml(userText)}</div>
+                        </div>
+                    `;
+                }
+            }
+
+            if (i < messageBlocks.length) {
+                const richContent = await getRichMessageContentAsync(messageBlocks[i]);
+                fullHtml += `<div class="response-block" style="margin-bottom: 25px;">${richContent}</div>`;
+                if (i < messageBlocks.length - 1) {
+                    fullHtml += `<hr class="chat-separator" style="margin: 20px 0; border: 0; border-top: 1px solid #ccc;">`;
+                }
             }
         }
         let customFilename = document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Export';
@@ -2089,18 +2667,16 @@ async function exportFullChat(format) {
 }
 
 async function handleSelectAllToggle() {
-    const messages = Array.from(document.querySelectorAll('div[data-message-author-role="assistant"]'));
+    const messages = getAssistantMessages();
     if (messages.length === 0) return;
 
     let currentItems = getActiveItems();
     let newItemsToAdd = [];
     let visibleIds = [];
 
-    
     for (const msg of messages) {
         const uniqueId = getStableMessageId(msg);
         visibleIds.push(uniqueId);
-        
         
         if (!currentItems.some(i => i.uniqueId === uniqueId)) {
             const richContent = await getRichMessageContentAsync(msg); 
@@ -2118,7 +2694,6 @@ async function handleSelectAllToggle() {
     const allVisibleSelected = visibleIds.every(vid => currentItems.some(i => i.uniqueId === vid));
 
     if (allVisibleSelected) {
-        
         currentItems = currentItems.filter(item => {
             if (visibleIds.includes(item.uniqueId) || visibleIds.some(vid => item.uniqueId.startsWith(vid + '_'))) {
                 return false;
@@ -2126,7 +2701,6 @@ async function handleSelectAllToggle() {
             return true;
         });
     } else {
-        
         currentItems = currentItems.filter(item => !visibleIds.some(vid => item.uniqueId.startsWith(vid + '_')));
         currentItems = [...currentItems, ...newItemsToAdd];
     }
@@ -2134,6 +2708,91 @@ async function handleSelectAllToggle() {
     setActiveItems(currentItems);
     updateQueueUI();
     scanMessagesForCheckboxes();
+}
+
+function exportSingleItem(item, format, btnElement) {
+    if (isExportInProgress) return;
+    isExportInProgress = true;
+    activeExportBtn = btnElement;
+    activeExportFormat = format;
+    handleStatusUpdate("processing", format);
+
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = item.html || '';
+    tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
+    cleanSourceCitations(tempDiv);
+    tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
+    if (globalSettings.removeHorizontalLines) {
+        tempDiv.querySelectorAll('hr').forEach(el => el.remove());
+    }
+    const imgWrapper = tempDiv.querySelector('.image-badge-wrapper');
+    if (imgWrapper) tempDiv.innerHTML = imgWrapper.innerHTML;
+
+    let exportHtml = `<div class="response-block" style="margin-bottom: 20px;">${tempDiv.innerHTML}</div>`;
+    let filename = (item.previewText || 'ChatGPT_Response').replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 40) || 'ChatGPT_Response';
+    sendToBackground(exportHtml, format, filename);
+}
+
+function exportFolder(folderId, format, btnElement) {
+    if (isExportInProgress) return;
+    const activeList = lists.find(l => l.id === activeListId);
+    if (!activeList) return;
+    const folder = activeList.folders.find(f => f.id === folderId);
+    const items = activeList.items.filter(i => i.folderId === folderId);
+    if (items.length === 0) return;
+
+    isExportInProgress = true;
+    activeExportBtn = btnElement;
+    activeExportFormat = format;
+    handleStatusUpdate("processing", format);
+
+    let exportHtml = "";
+    const mergedBlocks = [];
+    let currentBlock = null;
+
+    const getParentId = (id) => {
+        const parts = id.split('_');
+        if (parts.length >= 2) return parts[0] + '_' + parts[1];
+        return id;
+    };
+
+    items.forEach((item) => {
+        const html = item.html;
+        if (!html) return;
+
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = html;
+        tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
+        cleanSourceCitations(tempDiv);
+        tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
+        if (globalSettings.removeHorizontalLines) {
+            tempDiv.querySelectorAll('hr').forEach(el => el.remove());
+        }
+        const imgWrapper = tempDiv.querySelector('.image-badge-wrapper');
+        if (imgWrapper) tempDiv.innerHTML = imgWrapper.innerHTML;
+
+        const cleanHtml = tempDiv.innerHTML;
+        const pId = getParentId(item.uniqueId);
+
+        if (currentBlock && currentBlock.parentId === pId) {
+            currentBlock.content += cleanHtml;
+        } else {
+            if (currentBlock) mergedBlocks.push(currentBlock);
+            currentBlock = { parentId: pId, content: cleanHtml };
+        }
+    });
+
+    if (currentBlock) mergedBlocks.push(currentBlock);
+
+    mergedBlocks.forEach((block, index) => {
+        exportHtml += `<div class="response-block" style="margin-bottom: 20px;">${block.content}</div>`;
+        if (index < mergedBlocks.length - 1) {
+            exportHtml += `<hr class="chat-separator" style="margin: 20px 0; border: 0; border-top: 1px solid #ccc;">`;
+        }
+    });
+
+    const folderTitle = (folder?.name || 'ChatGPT_Folder').replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 35) || 'ChatGPT_Folder';
+    sendToBackground(exportHtml, format, folderTitle);
 }
 
 function handleSidebarExport(btnElement, format) {
@@ -2149,13 +2808,20 @@ function handleSidebarExport(btnElement, format) {
     if (activeList) {
         if (scopeId === 'all' || !scopeId) {
             customFilename = activeList.name || 'ChatGPT_Selection';
+        } else if (scopeId.startsWith('item_')) {
+            const itId = scopeId.replace('item_', '');
+            const it = activeList.items.find(i => i.uniqueId === itId);
+            if (it) customFilename = (it.previewText || 'ChatGPT_Response').replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 30);
         } else {
             const folder = activeList.folders.find(f => f.id === scopeId);
             if (folder) customFilename = folder.name || 'ChatGPT_Selection';
         }
     }
 
-    if (scopeId !== 'all' && scopeId) {
+    if (scopeId && scopeId.startsWith('item_')) {
+        const itId = scopeId.replace('item_', '');
+        items = items.filter(i => i.uniqueId === itId);
+    } else if (scopeId !== 'all' && scopeId) {
         items = items.filter(i => i.folderId === scopeId);
     }
     if (items.length === 0) return;
@@ -2177,15 +2843,14 @@ function handleSidebarExport(btnElement, format) {
     };
 
     items.forEach((item) => {
-        
         const html = item.html; 
-        
         if (!html) return;
 
         const tempDiv = document.createElement('div');
         tempDiv.innerHTML = html;
         
-        tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .sr-only').forEach(el => el.remove());
+        tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
+        cleanSourceCitations(tempDiv);
         tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         if (globalSettings.removeHorizontalLines) {
             tempDiv.querySelectorAll('hr').forEach(el => el.remove());
@@ -2216,40 +2881,29 @@ function handleSidebarExport(btnElement, format) {
 
     sendToBackground(exportHtml, format, customFilename);
 }
+
 async function toggleSelection(msgElement, checkboxElement) {
-    // Wrapper for the toggle logic
     await toggleAllSectionsInMessage(msgElement);
 }
 
 async function toggleAllSectionsInMessage(msgElement) {
     const parentMsgId = getStableMessageId(msgElement);
     
-    // 1. Get the latest state of items
     let currentItems = getActiveItems();
     
-    // 2. Check if the Full Message is currently selected
     const isFullMessageSelected = currentItems.some(item => item.uniqueId === parentMsgId);
-    
-    // 3. Check if there are any Partial Selections (individual sections)
-    // We look for any item ID that starts with the parentMsgId + '_'
     const hasPartialSelection = currentItems.some(item => item.uniqueId.startsWith(parentMsgId + '_'));
 
-    // 4. Determine Intent:
-    // If the message is Fully Selected OR has Partial selections (e.g., from the first click of a double-click),
-    // we treat the Double-Click as a command to CLEAR everything.
     const shouldClear = isFullMessageSelected || hasPartialSelection;
-
     let newItems = [...currentItems];
 
     if (shouldClear) {
-        // UNSELECT: Filter out both the Parent ID and any Section IDs
         newItems = newItems.filter(item => 
             item.uniqueId !== parentMsgId && 
             !item.uniqueId.startsWith(parentMsgId + '_')
         );
     } 
     else {
-        // SELECT: Add the Full Message content
         const fullHtml = await getRichMessageContentAsync(msgElement);
         if (fullHtml) {
             const preview = getPreviewText(fullHtml);
@@ -2265,7 +2919,6 @@ async function toggleAllSectionsInMessage(msgElement) {
         }
     }
 
-    // 5. Commit changes
     setActiveItems(newItems);
     updateQueueUI();
     scanMessagesForCheckboxes();
@@ -2281,9 +2934,11 @@ function toggleSelectionModeUI() {
         body.classList.add('selection-active'); 
         if(sidebar) sidebar.classList.add('visible'); 
         scanMessagesForCheckboxes(); 
+        updateSectionVisuals();
     } else {
         body.classList.remove('selection-active'); 
         if(sidebar) sidebar.classList.remove('visible');
+        updateSectionVisuals();
     }
 }
 
@@ -2291,8 +2946,6 @@ function sendToBackground(htmlContent, format, customFilename = null) {
     if (!chrome.runtime?.id) return; 
     handleStatusUpdate("processing", format);
     
-    // Capture CodeMirror style blocks from the page for PDF syntax coloring.
-    // The server extracts ͼ class → color mappings from these <style> blocks.
     let pageStyles = "";
     document.querySelectorAll('style').forEach(style => {
         if (style.textContent && style.textContent.includes('ͼ')) {
@@ -2301,7 +2954,15 @@ function sendToBackground(htmlContent, format, customFilename = null) {
     });
     const finalHtml = pageStyles + htmlContent;
     
-    chrome.runtime.sendMessage({ action: "export", html: finalHtml, format: format, filename: customFilename, removeEmojis: globalSettings.removeEmojis, parse_latex_table: globalSettings.parseLatexTable });
+    chrome.runtime.sendMessage({ 
+        action: "export", 
+        html: finalHtml, 
+        format: format, 
+        filename: customFilename, 
+        removeEmojis: globalSettings.removeEmojis, 
+        parse_latex_table: globalSettings.parseLatexTable,
+        ignoreUserPrompts: globalSettings.ignoreUserPrompts
+    });
 }
 
 function handleStatusUpdate(state, format) {
@@ -2309,22 +2970,31 @@ function handleStatusUpdate(state, format) {
     if (!target) return;
     if (!chrome.runtime?.id) return;
 
-    const isDark = document.documentElement.classList.contains('dark');
+    const isDark = document.documentElement.classList.contains('dark') || document.documentElement.classList.contains('ex-theme-dark');
     const getImgTag = (path) => `<img src="${chrome.runtime.getURL(path)}" style="width:100%; height:100%; display:block;" />`;
+
+    let restoreHtml = (format === 'pdf') ? PDF_ICON_SVG : DOCX_ICON_SVG;
+    if (target.classList.contains('capsule-status-target')) {
+        restoreHtml = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+    } else if (target.classList.contains('local-btn-icon') || target.classList.contains('export-child-btn') || target.classList.contains('dl-folder-btn')) {
+        restoreHtml = LOCAL_EXPORT_ICON_SVG;
+    }
 
     if (state === "processing") {
         updateActiveBtnTarget(target, getImgTag(isDark ? PATH_DL_DARK : PATH_DL_LIGHT));
     } else if (state === "success") {
         updateActiveBtnTarget(target, getImgTag(isDark ? PATH_CHECK_DARK : PATH_CHECK_LIGHT));
         setTimeout(() => {
-            updateActiveBtnTarget(target, (format === 'pdf') ? PDF_ICON_SVG : WORD_ICON_SVG);
+            updateActiveBtnTarget(target, restoreHtml);
             setTimeout(() => { activeExportBtn = null; isExportInProgress = false; activeExportFormat = null; }, 200);
         }, 1500);
     } else if (state === "error") {
         target.innerHTML = "❌";
         setTimeout(() => {
-            updateActiveBtnTarget(target, (format === 'pdf') ? PDF_ICON_SVG : WORD_ICON_SVG);
+            updateActiveBtnTarget(target, restoreHtml);
             isExportInProgress = false;
+            activeExportBtn = null;
+            activeExportFormat = null;
         }, 2000);
     }
 }
@@ -2341,14 +3011,14 @@ function updateActiveBtnTarget(target, htmlContent) {
 
 chrome.runtime.onMessage.addListener((request) => {
     if (request.action === "status_update") {
-        const fmt = request.format || activeExportFormat || 'word'; 
+        const fmt = request.format || activeExportFormat || 'docx'; 
         handleStatusUpdate(request.step, fmt);
         if (request.step === "error") isExportInProgress = false;
     }
 });
 
 async function getRichMessageContentAsync(msgElement) {
-    const turnContainer = msgElement.closest('article') || msgElement.closest('.agent-turn') || msgElement.parentElement.parentElement;
+    const turnContainer = msgElement.closest('article') || msgElement.closest('.agent-turn') || msgElement.closest('[class*="block-"]') || msgElement.parentElement?.parentElement;
     
     const exportWrapper = document.createElement('div');
     exportWrapper.className = 'response-combined-block';
@@ -2373,10 +3043,12 @@ async function getRichMessageContentAsync(msgElement) {
         }
     }
 
-    const contentNode = msgElement.querySelector('.markdown') || msgElement;
+    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
     if (contentNode) {
         const textClone = contentNode.cloneNode(true);
-        textClone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .sr-only, .custom-export-buttons').forEach(el => el.remove());
+        textClone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .sr-only, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .writing-block-table-grab-handle, .writing-block-table-grab-menu, [class*="tableFloatingUi"]').forEach(el => el.remove());
+        cleanSourceCitations(textClone);
+        normalizeCodeBlocks(textClone);
         textClone.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         if (globalSettings.removeHorizontalLines) {
             textClone.querySelectorAll('hr').forEach(el => el.remove());
@@ -2386,65 +3058,172 @@ async function getRichMessageContentAsync(msgElement) {
     return exportWrapper.outerHTML;
 }
 
+function normalizeCodeBlocks(root) {
+    if (!root) return;
+    const containers = root.querySelectorAll('[data-markdown-copy="code-block"], [class*="CodeBlock-"], [class*="CodeSurface-"], [class*="chatgpt-code-scrollport"]');
+    const processedContainers = new Set();
+
+    containers.forEach(container => {
+        const topContainer = container.closest('[data-markdown-copy="code-block"], [class*="CodeBlock-"]') || container.closest('[class*="CodeSurface-"]') || container;
+        if (processedContainers.has(topContainer)) return;
+        processedContainers.add(topContainer);
+
+        // 1. Extract language
+        let lang = "";
+        const header = topContainer.querySelector('[class*="StickyActionBar"], [data-markdown-copy="exclude"], [class*="justify-between"]');
+        if (header) {
+            const labelEl = header.querySelector('[class*="truncate"], [class*="capitalize"], span');
+            if (labelEl) {
+                const fullTxt = labelEl.textContent.trim();
+                if (['plain text', 'plaintext', 'plain', 'text', 'code', 'copy'].includes(fullTxt.toLowerCase())) {
+                    lang = "";
+                } else {
+                    lang = fullTxt.split(/\s+/)[0];
+                }
+            }
+        }
+
+        // 2. Extract code text (preserving all newlines)
+        const codeEl = topContainer.querySelector('code');
+        const cmEditor = topContainer.querySelector('.cm-editor');
+        let codeText = "";
+
+        if (codeEl) {
+            codeText = codeEl.textContent || "";
+        } else if (cmEditor) {
+            const lines = cmEditor.querySelectorAll('.cm-line');
+            if (lines.length > 0) {
+                codeText = Array.from(lines).map(l => l.textContent).join('\n');
+            } else {
+                codeText = cmEditor.textContent || "";
+            }
+        }
+
+        if (!codeText && !codeEl && !cmEditor) return;
+
+        codeText = codeText.replace(/\u00a0/g, ' ');
+
+        // 3. Create standardized pre/code element compatible with DOCX and PDF
+        const pre = document.createElement('pre');
+        pre.className = 'highlight';
+        pre.setAttribute('data-code-processed', 'true');
+        pre.style.cssText = 'white-space: pre-wrap; font-family: monospace; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 12px; margin: 10px 0;';
+
+        const cmContent = document.createElement('div');
+        cmContent.className = 'cm-content';
+        const lines = codeText.split('\n');
+        lines.forEach((line, idx) => {
+            cmContent.appendChild(document.createTextNode(line));
+            if (idx < lines.length - 1) {
+                cmContent.appendChild(document.createElement('br'));
+            }
+        });
+        pre.appendChild(cmContent);
+
+        const newCode = document.createElement('code');
+        if (lang && !['code', 'text', 'copy', 'plaintext'].includes(lang.toLowerCase())) {
+            newCode.className = `language-${lang.toLowerCase()}`;
+        }
+        newCode.textContent = codeText;
+        pre.appendChild(newCode);
+
+        const wrapper = document.createElement('div');
+        wrapper.style.cssText = 'margin: 14px 0; page-break-inside: avoid;';
+        if (lang && !['code', 'text', 'copy', 'plaintext'].includes(lang.toLowerCase())) {
+            const langBadge = document.createElement('div');
+            langBadge.className = 'code-lang-label';
+            langBadge.textContent = lang;
+            langBadge.style.cssText = 'font-weight: 600; font-size: 8.5pt; color: #57606a; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
+            wrapper.appendChild(langBadge);
+        }
+        wrapper.appendChild(pre);
+
+        topContainer.replaceWith(wrapper);
+    });
+}
+
 function addLocalButtons() {
-    const isSharePage = window.location.href.includes('/share/');
-    const messageBlocks = document.querySelectorAll('div[data-message-author-role="assistant"]');
+    const messageBlocks = getAssistantMessages();
     
     messageBlocks.forEach((msgBlock) => {
-        let toolbar = msgBlock.querySelector('div.z-0.flex.min-h-\\[46px\\]') || msgBlock.closest('.text-token-text-primary')?.querySelector('div.z-0.flex.min-h-\\[46px\\]');
-        if (!toolbar) {
-            if (isSharePage) {
-                toolbar = msgBlock.querySelector('.custom-share-page-toolbar');
-                if (!toolbar) {
-                    toolbar = document.createElement('div');
-                    toolbar.className = 'custom-share-page-toolbar flex items-center gap-2 mt-2'; 
-                    msgBlock.appendChild(toolbar);
-                }
-            } else return;
-        }
+        const toolbar = findMessageToolbar(msgBlock);
+        if (!toolbar) return;
         
-        if (toolbar && !toolbar.querySelector('.custom-export-buttons')) {
-            const btnContainer = document.createElement("span");
-            btnContainer.className = "custom-export-buttons flex items-center gap-2 ml-2 pl-2 border-l border-gray-500/30";
-            btnContainer.innerHTML = `
-                <button class="export-btn-word text-token-text-secondary hover:text-token-text-primary transition-colors p-1" style="width:30px; height:30px;" title="Export to Docx">${WORD_ICON_SVG}</button>
-                <button class="export-btn-pdf text-token-text-secondary hover:text-token-text-primary transition-colors p-1" style="width:30px; height:30px;" title="Export to PDF">${PDF_ICON_SVG}</button>
+        if (!toolbar.querySelector('.custom-local-export-wrapper') && !toolbar.querySelector('.custom-export-buttons')) {
+            const wrapper = document.createElement("div");
+            wrapper.className = "custom-local-export-wrapper";
+            wrapper.innerHTML = `
+                <button class="custom-local-export-btn" title="Export this response" type="button">
+                    <span class="local-btn-icon">${LOCAL_EXPORT_ICON_SVG}</span>
+                    <span class="local-btn-label">Export</span>
+                    <span class="local-btn-chevron">${CHEVRON_DOWN_SVG}</span>
+                </button>
+                <div class="custom-local-export-menu">
+                    <div class="custom-local-export-item export-item-docx" title="Export to DOCX">
+                        <span class="anim-target" style="width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;">${DOCX_ICON_SVG}</span>
+                        <span>DOCX</span>
+                    </div>
+                    <div class="custom-local-export-item export-item-pdf" title="Export to PDF">
+                        <span class="anim-target" style="width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;">${PDF_ICON_SVG}</span>
+                        <span>PDF</span>
+                    </div>
+                </div>
             `;
             
-            const wordBtn = btnContainer.querySelector('.export-btn-word');
-            wordBtn.addEventListener('click', async () => {
+            const btn = wrapper.querySelector('.custom-local-export-btn');
+            const menu = wrapper.querySelector('.custom-local-export-menu');
+            
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                document.querySelectorAll('.custom-local-export-menu.show').forEach(m => {
+                    if (m !== menu) m.classList.remove('show');
+                });
+                menu.classList.toggle('show');
+            });
+            
+            const docxItem = wrapper.querySelector('.export-item-docx');
+            docxItem.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                menu.classList.remove('show');
                 if (isExportInProgress) return;
                 isExportInProgress = true; 
-                activeExportBtn = wordBtn; 
-                activeExportFormat = 'word';
+                activeExportBtn = wrapper.querySelector('.local-btn-icon') || docxItem.querySelector('.anim-target'); 
+                activeExportFormat = 'docx';
                 
                 try {
                     const finalHtml = await getRichMessageContentAsync(msgBlock);
-                    let customFilename = document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Export'; sendToBackground(finalHtml, 'word', customFilename ? customFilename + '_Message' : 'ChatGPT_Message');
-                } catch (e) {
-                    console.error(e);
+                    let firstHeader = msgBlock.querySelector('h1, h2, h3, p')?.innerText?.trim() || '';
+                    if (firstHeader) firstHeader = firstHeader.replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 35);
+                    let customFilename = firstHeader || (document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Response'); 
+                    sendToBackground(finalHtml, 'docx', customFilename);
+                } catch (err) {
+                    console.error("Local DOCX export failed:", err);
                     isExportInProgress = false;
                 }
             });
             
-            const pdfBtn = btnContainer.querySelector('.export-btn-pdf');
-            pdfBtn.addEventListener('click', async () => {
+            const pdfItem = wrapper.querySelector('.export-item-pdf');
+            pdfItem.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                menu.classList.remove('show');
                 if (isExportInProgress) return;
                 isExportInProgress = true; 
-                activeExportBtn = pdfBtn; 
+                activeExportBtn = wrapper.querySelector('.local-btn-icon') || pdfItem.querySelector('.anim-target'); 
                 activeExportFormat = 'pdf';
 
                 try {
                     const finalHtml = await getRichMessageContentAsync(msgBlock);
-                    let customFilename = document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Export'; sendToBackground(finalHtml, 'pdf', customFilename ? customFilename + '_Message' : 'ChatGPT_Message');
-                } catch (e) {
-                    console.error(e);
+                    let firstHeader = msgBlock.querySelector('h1, h2, h3, p')?.innerText?.trim() || '';
+                    if (firstHeader) firstHeader = firstHeader.replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 35);
+                    let customFilename = firstHeader || (document.title ? document.title.replace(' - ChatGPT', '').trim() : 'ChatGPT_Response'); 
+                    sendToBackground(finalHtml, 'pdf', customFilename);
+                } catch (err) {
+                    console.error("Local PDF export failed:", err);
                     isExportInProgress = false;
                 }
             });
 
-            const innerToolbar = toolbar.querySelector('.flex.items-center');
-            if (innerToolbar) innerToolbar.appendChild(btnContainer); else toolbar.appendChild(btnContainer);
+            toolbar.appendChild(wrapper);
         }
     });
 }
@@ -2462,15 +3241,15 @@ function removeUpgradePromo() {
 function showShortcutTip() {
     if (!globalSettings.showTooltip) return;
 
-    const isDark = document.documentElement.classList.contains('dark');
+    const isDark = document.documentElement.classList.contains('dark') || document.documentElement.classList.contains('ex-theme-dark');
     const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
     const bg = isDark ? '#2D2D2F' : '#F7F7F8'; 
     const text = isDark ? '#ECECF1' : '#333333';
     const border = isDark ? '#565869' : '#D1D5DB';
     const modKey = isMac ? "Opt" : "Alt"; 
     
-    
-    const kWord = globalSettings.shortcuts.word.replace('Key', '').replace('Digit', '');
+    const shortcutDocx = globalSettings.shortcuts.docx || 'KeyW';
+    const kDocx = shortcutDocx.replace('Key', '').replace('Digit', '');
     const kPdf = globalSettings.shortcuts.pdf.replace('Key', '').replace('Digit', '');
     const kSel = globalSettings.shortcuts.select.replace('Key', '').replace('Digit', '');
 
@@ -2478,7 +3257,7 @@ function showShortcutTip() {
 
     const tip = document.createElement('div');
     tip.id = 'export-shortcut-tip';
-    tip.innerHTML = `<div style="display: flex; align-items: center;">${KEYBOARD_ICON}<span style="font-weight: 500; margin-right: 6px;">Quick Export:</span><span style="opacity: 0.9;"><b>${modKey}+${kWord}</b> (Word) • <b>${modKey}+${kPdf}</b> (PDF) • <b>${modKey}+${kSel}</b> (Select)</span></div>`;
+    tip.innerHTML = `<div style="display: flex; align-items: center;">${KEYBOARD_ICON}<span style="font-weight: 500; margin-right: 6px;">Quick Export:</span><span style="opacity: 0.9;"><b>${modKey}+${kDocx}</b> (DOCX) • <b>${modKey}+${kPdf}</b> (PDF) • <b>${modKey}+${kSel}</b> (Select)</span></div>`;
     tip.style.cssText = `position: fixed; top: 75px; left: 50%; transform: translateX(-50%) translateY(-10px); opacity: 0; z-index: 9998; background-color: ${bg}; color: ${text}; border: 1px solid ${border}; padding: 8px 14px; border-radius: 6px; font-family: sans-serif; font-size: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); pointer-events: none; transition: 0.5s;`;
     
     document.body.appendChild(tip);
@@ -2488,30 +3267,27 @@ function showShortcutTip() {
 }
 
 document.addEventListener('keydown', (e) => {
-    
     if (isRecordingShortcut) return;
 
     if (e.altKey) {
-        
+        const shortcutDocx = globalSettings.shortcuts.docx || 'KeyW';
         if (e.code === globalSettings.shortcuts.select) { 
             e.preventDefault(); 
             isSelectionMode = !isSelectionMode; 
             saveState(); 
             toggleSelectionModeUI(); 
         } 
-        
-        else if (e.code === globalSettings.shortcuts.word) { 
+        else if (e.code === shortcutDocx) { 
             e.preventDefault(); 
             if (!isExportInProgress) { 
-                const btn = document.querySelector('.global-btn-word .anim-target'); 
-                if(btn) { activeExportBtn = btn; activeExportFormat = 'word'; exportFullChat('word'); } 
+                const btn = document.querySelector('.capsule-status-target') || document.querySelector('.global-btn-docx .anim-target'); 
+                if(btn) { activeExportBtn = btn; activeExportFormat = 'docx'; exportFullChat('docx'); } 
             } 
         } 
-        
         else if (e.code === globalSettings.shortcuts.pdf) { 
             e.preventDefault(); 
             if (!isExportInProgress) { 
-                const btn = document.querySelector('.global-btn-pdf .anim-target'); 
+                const btn = document.querySelector('.capsule-status-target') || document.querySelector('.global-btn-pdf .anim-target'); 
                 if(btn) { activeExportBtn = btn; activeExportFormat = 'pdf'; exportFullChat('pdf'); } 
             } 
         }
@@ -2524,25 +3300,37 @@ async function initApp() {
     if (!chrome || !chrome.storage || !chrome.storage.local) return;
 
     await AsyncStorage.load();
+    applyTheme(globalSettings.theme || 'auto');
     initDelegatedEvents();
     addGlobalButtons();
     createSidebar();
     addCustomStyles();
 
-    const observerTarget = document.querySelector('body');
+    const observerTarget = document.body;
+    if (!observerTarget) return;
+
     const observer = new MutationObserver((mutations) => {
         let shouldScan = false;
         
         for (const m of mutations) {
-            
-            if (m.addedNodes.length > 0) {
-                shouldScan = true;
-                break;
+            for (const node of m.addedNodes) {
+                if (node.nodeType === 1) {
+                    if (node.id === 'global-export-bar' || 
+                        node.id === 'export-sidebar' || 
+                        node.id === 'global-settings-popup' ||
+                        node.classList?.contains('custom-local-export-wrapper') || 
+                        node.classList?.contains('msg-checkbox') ||
+                        node.classList?.contains('custom-export-buttons')) {
+                        continue;
+                    }
+                    shouldScan = true;
+                    break;
+                }
             }
+            if (shouldScan) break;
         }
 
         if (shouldScan) {
-            
             if (window._scanTimeout) clearTimeout(window._scanTimeout);
             window._scanTimeout = setTimeout(() => {
                 scanMessagesForCheckboxes();
@@ -2568,10 +3356,15 @@ setInterval(() => {
     if (isExportInProgress) {
         const now = Date.now();
         if (!window.lastExportStart) window.lastExportStart = now;
-        if (now - window.lastExportStart > 30000) {            
+        if (now - window.lastExportStart > 45000) {            
             console.warn("Export timed out. Resetting lock.");
             if (activeExportBtn && activeExportFormat) {
-                const originalIcon = (activeExportFormat === 'pdf') ? PDF_ICON_SVG : WORD_ICON_SVG;
+                let originalIcon = (activeExportFormat === 'pdf') ? PDF_ICON_SVG : DOCX_ICON_SVG;
+                if (activeExportBtn.classList.contains('capsule-status-target')) {
+                    originalIcon = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+                } else if (activeExportBtn.classList.contains('local-btn-icon') || activeExportBtn.classList.contains('export-child-btn') || activeExportBtn.classList.contains('dl-folder-btn')) {
+                    originalIcon = LOCAL_EXPORT_ICON_SVG;
+                }
                 updateActiveBtnTarget(activeExportBtn, originalIcon);
             }
             isExportInProgress = false;
@@ -2584,30 +3377,39 @@ setInterval(() => {
     }
 }, 1000);
 
-
+let _themeDebounceTimer = null;
 const themeObserver = new MutationObserver((mutations) => {
-    mutations.forEach((mutation) => {
+    let hasClassChange = false;
+    for (const mutation of mutations) {
         if (mutation.attributeName === 'class') {
-            setTimeout(scanMessagesForCheckboxes, 50);
-            setTimeout(scanMessagesForCheckboxes, 500); 
+            hasClassChange = true;
+            break;
         }
-    });
+    }
+    if (hasClassChange) {
+        if (_themeDebounceTimer) clearTimeout(_themeDebounceTimer);
+        _themeDebounceTimer = setTimeout(() => {
+            if (globalSettings.theme && globalSettings.theme !== 'auto') {
+                applyTheme(globalSettings.theme);
+            }
+            scanMessagesForCheckboxes();
+        }, 300);
+    }
 });
 
 themeObserver.observe(document.documentElement, {
     attributes: true,
     attributeFilter: ['class']
 });
+
 const STORAGE_PREFIX = "ex_msg_";
 
 function findElementById(targetId) {
-    const messages = document.querySelectorAll('div[data-message-author-role="assistant"]');
+    const messages = getAssistantMessages();
     for (const msg of messages) {
         const msgId = getStableMessageId(msg);
         
-        
         if (msgId === targetId) return msg.querySelector('.markdown') || msg;
-        
         
         if (targetId.startsWith(msgId + '_')) {
             const turnContainer = msg.closest('article') || msg.closest('.agent-turn') || msg;
