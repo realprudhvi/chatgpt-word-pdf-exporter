@@ -533,6 +533,7 @@ function createSidebar() {
             <div class="queue-header">
                 <div id="queue-label" class="qh-label">Items</div>
                 <div class="qh-actions">
+                    <button id="btn-export-list" class="clear-btn dl-list-btn" title="Export Entire List" style="padding:4px; display:inline-flex; align-items:center; justify-content:center; color:var(--ex-text-color);"><span class="anim-target dl-list-btn" style="width:16px; height:16px; display:inline-flex; align-items:center; justify-content:center;">${LOCAL_EXPORT_ICON_SVG}</span></button>
                     <button id="btn-create-folder" class="clear-btn" title="Add New Folder to current list" style="padding:4px;"><img src="${chrome.runtime.getURL(PATH_NEW_FOLDER_ICON)}" style="width:16px; height:16px; opacity: 0.7;" /></button>
                     <button id="sb-btn-reverse" class="clear-btn" title="Reverse Order" style="padding:4px;"><img src="${chrome.runtime.getURL(PATH_SWAP_ICON)}" style="width:16px; height:16px; opacity: 0.7;" /></button>
                     <button id="sb-btn-add-all" class="clear-btn" title="Toggle: Add/Remove all visible responses" style="padding:4px;"><img src="${chrome.runtime.getURL(PATH_ADD_ALL_ICON)}" style="width:16px; height:16px; opacity: 0.7;" /></button>
@@ -540,24 +541,22 @@ function createSidebar() {
                 </div>
             </div>
             <div class="sidebar-content" id="sidebar-queue"><div style="text-align:center; padding:20px; opacity:0.5; font-style:italic;">Select responses from the chat</div></div>
-            
-            <div class="sidebar-footer">
-                <div class="export-controls">
-                    <span class="footer-text">Export</span>
-                    <div class="custom-select-wrapper" id="export-wrapper">
-                        <input type="text" id="export-scope-input" readonly autocomplete="off" data-value="all">
-                        <span class="chevron">▼</span>
-                        <div class="dropdown-menu" id="export-options"></div>
-                    </div>
-                    <span class="footer-text">to:</span>
-                </div>
-                <div class="footer-actions">
-                    <button id="sb-btn-docx" class="export-btn-docx" title="Export Selected to DOCX"><div class="anim-target" style="width:24px; height:24px;">${DOCX_ICON_SVG}</div></button>
-                    <button id="sb-btn-pdf" class="export-btn-pdf" title="Export Selected to PDF"><div class="anim-target" style="width:24px; height:24px;">${PDF_ICON_SVG}</div></button>
-                </div>
-            </div>
         `;
         document.body.appendChild(sidebar);
+        
+        const btnExportList = document.getElementById('btn-export-list');
+        if (btnExportList) {
+            btnExportList.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const activeList = lists.find(l => l.id === activeListId);
+                if (!activeList || !activeList.items || activeList.items.length === 0) return;
+                showFloatingExportMenu(
+                    btnExportList,
+                    () => exportEntireList('docx', btnExportList),
+                    () => exportEntireList('pdf', btnExportList)
+                );
+            });
+        }
         
         document.getElementById('btn-create-folder').addEventListener('click', () => {
             if(isPreviewMode) return;
@@ -599,9 +598,6 @@ function createSidebar() {
             }
         });
         
-        document.getElementById('sb-btn-docx').addEventListener('click', (e) => handleSidebarExport(e.currentTarget, 'docx'));
-        document.getElementById('sb-btn-pdf').addEventListener('click', (e) => handleSidebarExport(e.currentTarget, 'pdf'));
-        
         // --- FIX: Correctly clear the Set instead of reassigning it ---
         document.getElementById('sb-btn-clear').addEventListener('click', () => { 
             if(isPreviewMode) return;
@@ -642,13 +638,8 @@ function createSidebar() {
         inputEl.addEventListener('blur', () => { inputEl.setAttribute('readonly', 'true'); const activeList = lists.find(l => l.id === activeListId); if (inputEl.value.trim() !== "") { activeList.name = inputEl.value.trim(); } else { inputEl.value = activeList.name; } saveState(); updateQueueUI(); });
         inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); inputEl.blur(); } });
         
-        const exInput = document.getElementById('export-scope-input');
-        const exOptions = document.getElementById('export-options');
-        exInput.addEventListener('click', (e) => { e.stopPropagation(); exOptions.classList.toggle('show'); });
-        
         document.addEventListener('click', (e) => { 
             if (!e.target.closest('#list-wrapper')) optionsEl.classList.remove('show'); 
-            if (!e.target.closest('#export-wrapper')) exOptions.classList.remove('show'); 
         });
 
         initDragAndDrop();
@@ -897,8 +888,6 @@ function updateQueueUI() {
     const optionsEl = document.getElementById('list-options');
     const queueLabel = document.getElementById('queue-label');
     const inputEl = document.getElementById('active-list-input');
-    const exInput = document.getElementById('export-scope-input');
-    const exOptions = document.getElementById('export-options');
     const previewBtn = document.getElementById('btn-toggle-preview');
 
     // Update List Dropdown
@@ -930,6 +919,19 @@ function updateQueueUI() {
     const allItems = activeList.items || [];
     if(queueLabel) queueLabel.innerText = `${allItems.length} Selections`;
     if (inputEl && inputEl.hasAttribute('readonly')) inputEl.value = activeList.name;
+
+    const btnExportList = document.getElementById('btn-export-list');
+    if (btnExportList) {
+        if (allItems.length === 0) {
+            btnExportList.style.opacity = '0.35';
+            btnExportList.style.cursor = 'not-allowed';
+            btnExportList.title = 'No items to export in current list';
+        } else {
+            btnExportList.style.opacity = '0.85';
+            btnExportList.style.cursor = 'pointer';
+            btnExportList.title = `Export Entire List (${allItems.length} items)`;
+        }
+    }
 
     queueContainer.innerHTML = '';
 
@@ -1095,57 +1097,6 @@ function updateQueueUI() {
             queueContainer.appendChild(row);
         });
     }
-
-    // Export Options Dropdown
-    if(exOptions && exInput) {
-        let currentScope = exportScopeId; 
-        const isValidScope = (currentScope === 'all') || 
-                             activeList.folders.some(f => f.id === currentScope);
-        
-        if (!isValidScope) {
-            currentScope = 'all';
-            exportScopeId = 'all';
-            saveState();
-        }
-
-        exOptions.innerHTML = '';
-        const addOpt = (val, text) => {
-            const opt = document.createElement('div');
-            opt.className = 'dropdown-item';
-            opt.textContent = text;
-            if(val === currentScope) { 
-                opt.style.fontWeight='bold'; 
-                opt.style.backgroundColor='var(--ex-item-bg)'; 
-            }
-            
-            opt.addEventListener('mousedown', (e) => {
-                e.preventDefault(); 
-                exInput.dataset.value = val; 
-                exInput.value = text.trim();
-                exOptions.classList.remove('show'); 
-                
-                exportScopeId = val;
-                saveState();
-            });
-            exOptions.appendChild(opt);
-        };
-        
-        addOpt('all', `${activeList.name} (All)`);
-        activeList.folders.forEach((f) => {
-            const fItems = activeList.items.filter(i => i.folderId === f.id);
-            addOpt(f.id, `${f.name} (${fItems.length})`);
-        });
-
-        let activeOptText = `${activeList.name} (All)`;
-        if (currentScope !== 'all') {
-            const f = activeList.folders.find(f => f.id === currentScope);
-            const count = activeList.items.filter(i => i.folderId === currentScope).length;
-            activeOptText = `${f?.name || 'Folder'} (${count})`;
-        }
-        
-        exInput.value = activeOptText;
-        exInput.dataset.value = currentScope;
-    }
     
     bindDragEvents();
     updateSectionVisuals();
@@ -1296,51 +1247,6 @@ function syncOrderFromDOM() {
     if(queueLabel) queueLabel.innerText = `${activeList.items.length} Selections`;
 
     scanMessagesForCheckboxes();
-
-    // --- FIX: IMMEDIATELY UPDATE EXPORT DROPDOWN UI ---
-    // This ensures the dropdown options match the new folder order instantly
-    const exInput = document.getElementById('export-scope-input');
-    const exOptions = document.getElementById('export-options');
-    
-    if(exOptions && exInput && activeList.folders.length > 0) {
-        let currentScope = exInput.dataset.value;
-        const isValidScope = (currentScope === 'all') || activeList.folders.some(f => f.id === currentScope);
-        
-        if (!isValidScope) {
-            currentScope = 'all';
-            exportScopeId = 'all';
-            exInput.dataset.value = 'all';
-        }
-
-        exOptions.innerHTML = '';
-        const addOpt = (val, text) => {
-            const opt = document.createElement('div');
-            opt.className = 'dropdown-item';
-            opt.textContent = text;
-            if(val === currentScope) { opt.style.fontWeight='bold'; opt.style.backgroundColor='var(--ex-item-bg)'; }
-            opt.addEventListener('mousedown', (e) => {
-                e.preventDefault(); 
-                exInput.dataset.value = val; 
-                exInput.value = text;
-                exOptions.classList.remove('show'); 
-                exportScopeId = val;
-                saveState();
-            });
-            exOptions.appendChild(opt);
-        };
-        
-        addOpt('all', `${activeList.name} (All)`);
-        activeList.folders.forEach(f => {
-            const c = activeList.items.filter(i => i.folderId === f.id).length;
-            addOpt(f.id, `${f.name} (${c})`);
-        });
-
-        const activeOptText = (currentScope === 'all') ? 
-                              `${activeList.name} (All)` : 
-                              `${activeList.folders.find(f=>f.id===currentScope)?.name||'Folder'} (${activeList.items.filter(i=>i.folderId===currentScope).length})`;
-        
-        exInput.value = activeOptText;
-    }
 }
 
 function bindDragEvents() {
@@ -1682,7 +1588,7 @@ function addCustomStyles() {
 
         #export-sidebar { position: fixed; top: 70px; right: -360px; width: 340px; height: calc(100vh - 90px); background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 12px; box-shadow: var(--ex-shadow); z-index: 100; transition: right 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); display: flex; flex-direction: column; color: var(--ex-text-color); overflow: visible; }
         #export-sidebar.visible { right: 15px; } 
-        .sidebar-content { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--ex-scroll-thumb) transparent; overflow-x: hidden; }
+        .sidebar-content { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: thin; scrollbar-color: var(--ex-scroll-thumb) transparent; overflow-x: hidden; border-radius: 0 0 12px 12px; }
         .q-group-children { display: none; flex-direction: column; gap: 4px; background: var(--ex-sidebar-bg); border-top: 1px solid var(--ex-border-color); padding: 8px; min-height: 10px; max-height: 40vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ex-scroll-thumb) transparent; }
         .q-group-children.expanded { display: flex; }
         .sidebar-content::-webkit-scrollbar, .q-group-children::-webkit-scrollbar { width: 6px; }
@@ -1693,8 +1599,8 @@ function addCustomStyles() {
         .lm-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; opacity: 0.6; }
         .lm-controls { display: flex; gap: 8px; align-items: center; }
         .custom-select-wrapper { flex: 1; position: relative; }
-        #active-list-input, #export-scope-input { width: 100%; padding: 6px 25px 6px 10px; border-radius: 6px; border: 1px solid var(--ex-border-color); background: var(--ex-sidebar-bg); color: var(--ex-text-color); font-size: 14px; font-weight: 500; outline: none; cursor: pointer; transition: border-color 0.2s; text-overflow: ellipsis; }
-        #active-list-input:focus, #export-scope-input:focus, #active-list-input:active, #export-scope-input:active { border-color: var(--ex-active-border); outline: none; box-shadow: none; }
+        #active-list-input { width: 100%; padding: 6px 25px 6px 10px; border-radius: 6px; border: 1px solid var(--ex-border-color); background: var(--ex-sidebar-bg); color: var(--ex-text-color); font-size: 14px; font-weight: 500; outline: none; cursor: pointer; transition: border-color 0.2s; text-overflow: ellipsis; }
+        #active-list-input:focus, #active-list-input:active { border-color: var(--ex-active-border); outline: none; box-shadow: none; }
         #active-list-input:not([readonly]) { cursor: text; border-color: var(--ex-active-border); box-shadow: 0 0 0 1px var(--ex-active-border); }
         .chevron { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 10px; opacity: 0.6; pointer-events: none; }
         .dropdown-menu { position: absolute; bottom: 100%; left: 0; right: 0; background: var(--ex-sidebar-bg); border: 1px solid var(--ex-border-color); border-radius: 6px; margin-bottom: 4px; box-shadow: 0 -4px 12px rgba(0,0,0,0.15); display: none; flex-direction: column; max-height: 200px; overflow-y: auto; z-index: 999; }
@@ -1708,13 +1614,9 @@ function addCustomStyles() {
         .lm-btn img { width: 16px; height: 16px; display: block; opacity: 0.8; }
         .queue-header { padding: 10px 15px; border-bottom: 1px solid var(--ex-border-color); display: flex; justify-content: space-between; align-items: center; background: var(--ex-sidebar-bg); }
         .qh-label { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
-        .qh-actions { display: flex; gap: 4px; }
-        .sidebar-footer { padding: 20px; border-top: 1px solid var(--ex-border-color); border-radius:0 0 12px 12px;display: flex; flex-direction: row; gap: 8px; align-items: center; justify-content: space-between; background: var(--ex-sidebar-bg); }
-        .export-controls { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-        .footer-text { font-size: 13px; font-weight: 500; opacity: 0.9; }
-        .footer-actions { display: flex; gap: 10px; flex-shrink: 0; }
-        .export-btn-docx, .export-btn-pdf { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 6px; border: 1px solid var(--ex-border-color); background: var(--ex-clear-bg); cursor: pointer; transition: background-color 0.2s; }
-        .export-btn-docx:hover, .export-btn-pdf:hover { background: var(--ex-clear-hover); }
+        .qh-actions { display: flex; gap: 4px; align-items: center; }
+        .clear-btn.dl-list-btn { color: var(--ex-icon-color); }
+        .clear-btn.dl-list-btn:hover { color: var(--ex-text-color); }
         
         .q-group-row { display: flex; flex-direction: column; background: var(--ex-item-bg); border: 1px solid transparent; border-radius: 8px; user-select: none; overflow: hidden; flex-shrink: 0; transition: border-color 0.2s, background-color 0.2s; }
         .q-group-row.active-folder { border: 1.5px solid var(--ex-active-border); background-color: var(--ex-sidebar-bg); box-shadow: 0 4px 12px rgba(0,0,0,0.12); }
@@ -2802,40 +2704,15 @@ function exportFolder(folderId, format, btnElement) {
     sendToBackground(exportHtml, format, folderTitle);
 }
 
-function handleSidebarExport(btnElement, format) {
+function exportEntireList(format, btnElement) {
     if (isExportInProgress) return;
-
-    const scopeInput = document.getElementById('export-scope-input');
-    const scopeId = scopeInput ? scopeInput.dataset.value : 'all';
-    
     const activeList = lists.find(l => l.id === activeListId);
-    let items = activeList ? activeList.items : [];
-
-    let customFilename = null;
-    if (activeList) {
-        if (scopeId === 'all' || !scopeId) {
-            customFilename = activeList.name || 'ChatGPT_Selection';
-        } else if (scopeId.startsWith('item_')) {
-            const itId = scopeId.replace('item_', '');
-            const it = activeList.items.find(i => i.uniqueId === itId);
-            if (it) customFilename = (it.previewText || 'ChatGPT_Response').replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 30);
-        } else {
-            const folder = activeList.folders.find(f => f.id === scopeId);
-            if (folder) customFilename = folder.name || 'ChatGPT_Selection';
-        }
-    }
-
-    if (scopeId && scopeId.startsWith('item_')) {
-        const itId = scopeId.replace('item_', '');
-        items = items.filter(i => i.uniqueId === itId);
-    } else if (scopeId !== 'all' && scopeId) {
-        items = items.filter(i => i.folderId === scopeId);
-    }
+    if (!activeList) return;
+    const items = activeList.items || [];
     if (items.length === 0) return;
 
     isExportInProgress = true;
-    activeExportBtn = btnElement.querySelector('.anim-target');
-
+    activeExportBtn = btnElement?.querySelector('.anim-target') || btnElement;
     activeExportFormat = format;
     handleStatusUpdate("processing", format);
 
@@ -2886,6 +2763,7 @@ function handleSidebarExport(btnElement, format) {
         }
     });
 
+    const customFilename = (activeList.name || 'ChatGPT_Export').replace(/[^a-zA-Z0-9_\- ]/g, '').trim().slice(0, 35) || 'ChatGPT_Export';
     sendToBackground(exportHtml, format, customFilename);
 }
 
@@ -2983,7 +2861,7 @@ function handleStatusUpdate(state, format) {
     let restoreHtml = (format === 'pdf') ? PDF_ICON_SVG : DOCX_ICON_SVG;
     if (target.classList.contains('capsule-status-target')) {
         restoreHtml = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
-    } else if (target.classList.contains('local-btn-icon') || target.classList.contains('export-child-btn') || target.classList.contains('dl-folder-btn')) {
+    } else if (target.classList.contains('local-btn-icon') || target.classList.contains('export-child-btn') || target.classList.contains('dl-folder-btn') || target.classList.contains('dl-list-btn')) {
         restoreHtml = LOCAL_EXPORT_ICON_SVG;
     }
 
