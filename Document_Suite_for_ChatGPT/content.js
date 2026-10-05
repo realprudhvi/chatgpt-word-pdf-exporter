@@ -3076,7 +3076,13 @@ function normalizeCodeBlocks(root) {
             pre.setAttribute('data-code-processed', 'true');
         }
         pre.style.cssText = 'white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 8px 0 14px 0; line-height: 1.5; font-size: 9pt; color: #1e293b;';
-        pre.appendChild(newCode);
+        
+        // Critical compatibility wrapper: wrap code in div.cm-content so legacy/remote
+        // backends (which look for cm_content) do NOT clear or empty the pre block!
+        const cmDiv = document.createElement('div');
+        cmDiv.className = 'cm-content';
+        cmDiv.appendChild(newCode);
+        pre.appendChild(cmDiv);
 
         const wrapper = document.createElement('div');
         wrapper.style.cssText = 'margin: 14px 0; page-break-inside: avoid;';
