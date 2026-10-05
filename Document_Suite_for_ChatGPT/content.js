@@ -312,7 +312,7 @@ function getAssistantMessages() {
     const agentTurnStarts = Array.from(root.querySelectorAll('[data-chatgpt-agent-turn-start]')).filter(isElementActive);
     if (agentTurnStarts.length > 0) {
         return agentTurnStarts.map(span => {
-            return span.closest('[class*="block-"]') || span.parentElement || span;
+            return span.closest('[class^="block-"]:not([class*="writing-block"]), [class*=" block-"]:not([class*="writing-block"])') || span.parentElement || span;
         });
     }
 
@@ -340,11 +340,22 @@ function escapeHtml(str) {
 
 function getAssistantMessageFromNode(target) {
     if (!target) return null;
+
+    // 1. Direct containment check with active assistant message turns
+    const activeTurns = getAssistantMessages();
+    for (const turn of activeTurns) {
+        if (turn === target || turn.contains(target)) {
+            return turn;
+        }
+    }
+
+    // 2. Direct ancestor checks for standard/legacy ChatGPT DOM layouts
     return target.closest('[data-message-author-role="assistant"]') || 
-           target.closest('article[data-testid^="conversation-turn-"]') || 
+           target.closest('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]') || 
            target.closest('.agent-turn') ||
-           target.closest('[class*="block-"]') ||
-           target.closest('[class*="MarkdownRoot"]');
+           target.closest('[class^="block-"]:not([class*="writing-block"]):not([class*="code-block"]), [class*=" block-"]:not([class*="writing-block"]):not([class*="code-block"])') ||
+           target.closest('[data-chatgpt-search-unit-key]') ||
+           target.closest('article');
 }
 
 function findMessageToolbar(msgBlock) {
@@ -491,7 +502,7 @@ function getStableMessageId(msgElement) {
     msgElement.dataset.exStableId = finalId;
     return finalId;
 }
-const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], [class*="CodeSurface"], [class*="TableWrapper"], div[class*="table-wrapper"]';
+const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [class*="TableWrapper"], div[class*="table-wrapper"]';
 
 function cleanHtmlForPreview(rawHtml) {
     const tempDiv = document.createElement('div');
@@ -1359,7 +1370,8 @@ async function toggleSectionSelection(parentMsgId, sectionElement) {
         
         
         
-        const turnContainer = sectionElement.closest('article') || sectionElement.closest('.agent-turn');
+        const turnContainer = getAssistantMessageFromNode(sectionElement) || sectionElement.closest('article') || sectionElement.closest('.agent-turn');
+        if (!turnContainer) return;
         const allSelectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
         
         const validSelectables = allSelectables.filter(el => 
@@ -1474,7 +1486,18 @@ async function captureSectionContent(element) {
             clone.style.marginLeft = '10px';
         }
 
-        if (element.classList.contains('katex-display') || element.classList.contains('math-display')) {
+        if (element.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) {
+             const origTextareas = element.querySelectorAll('textarea');
+             const cloneTextareas = clone.querySelectorAll('textarea');
+             origTextareas.forEach((ta, idx) => {
+                 if (cloneTextareas[idx]) cloneTextareas[idx].textContent = ta.value || ta.textContent;
+             });
+
+             const titleEl = element.querySelector('textarea, [name="subject"], [class*="title"], header div');
+             const titleText = (titleEl?.value || titleEl?.textContent || "").replace(/[\n\r\s]+/g, ' ').trim();
+             previewText = titleText ? `Writing Block: ${titleText}` : "[Writing Block]";
+             htmlContent = clone.outerHTML;
+        } else if (element.classList.contains('katex-display') || element.classList.contains('math-display')) {
              htmlContent = `<div class="math-block" style="margin: 1em 0; padding: 0.5em; overflow-x: auto;">${clone.outerHTML}</div>`;
              
              let mathText = element.textContent || element.innerText || "";
@@ -1696,6 +1719,14 @@ function addCustomStyles() {
         .section-number-badge { display: none; }
         body.selection-active .section-number-badge { display: inline-flex !important; position: absolute !important; top: 50% !important; left: -44px !important; transform: translateY(-50%) !important; background: var(--ex-handle-bg, #ffffff) !important; color: var(--ex-handle-text, #111827) !important; border: 1.5px solid var(--ex-border-color, #444) !important; min-width: 28px !important; height: 22px !important; border-radius: 6px !important; padding: 0 4px !important; align-items: center !important; justify-content: center !important; font-size: 11px !important; font-weight: 700 !important; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important; z-index: 25 !important; pointer-events: none !important; white-space: nowrap !important; line-height: 1 !important; }
         .generated-image-badge { top: -15px !important; left: -15px !important; transform: none !important; z-index: 99999 !important; }
+        body.selection-active .writing-block-badge,
+        body.selection-active [data-testid="chatgpt-writing-block"] > .section-number-badge,
+        body.selection-active .group\/writing-block-surface > .section-number-badge {
+            top: -12px !important;
+            left: 14px !important;
+            transform: none !important;
+            z-index: 99999 !important;
+        }
         .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
         .switch input { opacity: 0; width: 0; height: 0; }
         .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--ex-clear-bg); border: 1px solid var(--ex-border-color); transition: .25s; border-radius: 34px; }
@@ -1891,6 +1922,8 @@ function getSectionId(parentMsgId, sectionElement) {
     if (sectionElement.classList.contains('katex-display')) tag = 'katex';
     if (sectionElement.tagName.toLowerCase() === 'table') tag = 'table';
     if (sectionElement.classList.contains('group/imagegen-image')) tag = "gen-img";
+    const isWritingBlock = sectionElement.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]');
+    if (isWritingBlock) tag = 'writing-block';
 
     let uniqueSuffix = "";
     let globalIndex = -1;
@@ -1900,6 +1933,14 @@ function getSectionId(parentMsgId, sectionElement) {
         globalIndex = allGen.indexOf(sectionElement);
         uniqueSuffix = `gen_${globalIndex}`;
     } 
+    else if (tag === 'writing-block') {
+        const selector = '[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]';
+        const allWb = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !isNestedInList(el, turnContainer.querySelectorAll(selector)));
+        globalIndex = allWb.indexOf(sectionElement);
+        const titleEl = sectionElement.querySelector('textarea, [name="subject"], [class*="title"], header div');
+        const text = (sectionElement.getAttribute('data-markdown-copy-text') || titleEl?.value || titleEl?.textContent || sectionElement.textContent || "").trim();
+        uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
+    }
     else {
         let selector = tag;
         if(tag === 'katex') selector = '.katex-display';
@@ -1970,7 +2011,10 @@ function updateSectionVisuals() {
             if (badgeText && !isParentSelected) {
                 if (!badge) {
                     badge = document.createElement('div');
-                    badge.className = 'section-number-badge' + (block.classList.contains('group/imagegen-image') ? ' generated-image-badge' : '');
+                    let extraCls = '';
+                    if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
+                    else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
+                    badge.className = 'section-number-badge' + extraCls;
                     if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
                     else block.insertBefore(badge, block.firstChild);
                 }
@@ -2929,7 +2973,7 @@ chrome.runtime.onMessage.addListener((request) => {
 });
 
 async function getRichMessageContentAsync(msgElement) {
-    const turnContainer = msgElement.closest('article') || msgElement.closest('.agent-turn') || msgElement.closest('[class*="block-"]') || msgElement.parentElement?.parentElement;
+    const turnContainer = getAssistantMessageFromNode(msgElement) || msgElement.closest('article') || msgElement.closest('.agent-turn') || msgElement.closest('[class^="block-"]:not([class*="writing-block"])') || msgElement.parentElement?.parentElement;
     
     const exportWrapper = document.createElement('div');
     exportWrapper.className = 'response-combined-block';
