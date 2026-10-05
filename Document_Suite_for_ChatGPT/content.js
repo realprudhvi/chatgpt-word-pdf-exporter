@@ -341,21 +341,23 @@ function escapeHtml(str) {
 function getAssistantMessageFromNode(target) {
     if (!target) return null;
 
-    // 1. Direct containment check with active assistant message turns
+    // 1. Fast O(1) ancestor lookup using native closest
+    const turn = target.closest('[data-message-author-role="assistant"]') || 
+                 target.closest('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]') || 
+                 target.closest('.agent-turn') ||
+                 target.closest('[class^="block-"]:not([class*="writing-block"]):not([class*="code-block"]), [class*=" block-"]:not([class*="writing-block"]):not([class*="code-block"])') ||
+                 target.closest('[data-chatgpt-search-unit-key]') ||
+                 target.closest('article');
+    if (turn) return turn;
+
+    // 2. Fallback check with active assistant message turns only if native closest missed
     const activeTurns = getAssistantMessages();
-    for (const turn of activeTurns) {
-        if (turn === target || turn.contains(target)) {
-            return turn;
+    for (const t of activeTurns) {
+        if (t === target || t.contains(target)) {
+            return t;
         }
     }
-
-    // 2. Direct ancestor checks for standard/legacy ChatGPT DOM layouts
-    return target.closest('[data-message-author-role="assistant"]') || 
-           target.closest('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]') || 
-           target.closest('.agent-turn') ||
-           target.closest('[class^="block-"]:not([class*="writing-block"]):not([class*="code-block"]), [class*=" block-"]:not([class*="writing-block"]):not([class*="code-block"])') ||
-           target.closest('[data-chatgpt-search-unit-key]') ||
-           target.closest('article');
+    return null;
 }
 
 function findMessageToolbar(msgBlock) {
@@ -767,6 +769,7 @@ function handleHover(e) {
 }
 
 function getValidSectionTarget(node) {
+    if (!node || node === document.body) return null;
     let target = node.closest(SECTION_SELECTORS);
     if (!target) return null;
 
@@ -774,7 +777,7 @@ function getValidSectionTarget(node) {
     if (!msgBlock) return null;
 
     let parent = target.parentElement;
-    while (parent && msgBlock.contains(parent)) {
+    while (parent && parent !== msgBlock && msgBlock.contains(parent)) {
         if (parent.matches(SECTION_SELECTORS)) {
             target = parent;
         }
@@ -1384,7 +1387,7 @@ async function toggleSectionSelection(parentMsgId, sectionElement) {
 
         
         for (const el of validSelectables) {
-            const sid = getSectionId(parentMsgId, el);
+            const sid = getSectionId(parentMsgId, el, turnContainer);
             if (sid === sectionId) continue; 
 
             const contentData = await captureSectionContent(el);
@@ -1711,7 +1714,6 @@ function addCustomStyles() {
         body.selection-active .markdown,
         body.selection-active [class*="MarkdownRoot"] {
             padding-left: 38px !important;
-            transition: padding-left 0.2s ease;
         }
 
         body.selection-active .section-hover-active, 
@@ -2025,8 +2027,13 @@ function addCustomStyles() {
     document.head.appendChild(style);
 }
 
-function getSectionId(parentMsgId, sectionElement) {
-    const turnContainer = getAssistantMessageFromNode(sectionElement) || 
+function getSectionId(parentMsgId, sectionElement, precomputedTurnContainer = null) {
+    if (sectionElement.dataset.exSectionId && sectionElement.dataset.exSectionMsgId === parentMsgId) {
+        return sectionElement.dataset.exSectionId;
+    }
+
+    const turnContainer = precomputedTurnContainer || 
+                          getAssistantMessageFromNode(sectionElement) || 
                           sectionElement.closest('article') || 
                           sectionElement.closest('.agent-turn');
     if (!turnContainer) return null;
@@ -2091,10 +2098,15 @@ function getSectionId(parentMsgId, sectionElement) {
 
     if (globalIndex === -1) return null;
     
-    return `${parentMsgId}_${tag}_${globalIndex}_${uniqueSuffix}`;
+    const finalSecId = `${parentMsgId}_${tag}_${globalIndex}_${uniqueSuffix}`;
+    sectionElement.dataset.exSectionId = finalSecId;
+    sectionElement.dataset.exSectionMsgId = parentMsgId;
+    return finalSecId;
 }
 
+let isUpdatingVisuals = false;
 function updateSectionVisuals() {
+    if (isUpdatingVisuals) return;
     if (!isSelectionMode) {
         document.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         document.querySelectorAll('.section-number-badge').forEach(el => el.remove());
@@ -2109,58 +2121,91 @@ function updateSectionVisuals() {
     const itemNumberMap = getItemNumberMap(currentItems, folders); 
     const selectedIds = new Set(currentItems.map(i => i.uniqueId));
 
-    const turns = getAssistantMessages();
+    // If no selections exist, quickly remove any active badges and return
+    if (currentItems.length === 0) {
+        document.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
+        document.querySelectorAll('.section-number-badge').forEach(el => el.remove());
+        return;
+    }
 
-    turns.forEach(msgBlock => {
-        const msgId = getStableMessageId(msgBlock);
-        const isParentSelected = selectedIds.has(msgId);
-        const allSelectables = Array.from(msgBlock.querySelectorAll(SECTION_SELECTORS));
+    // Fast-filter: identify which message IDs have selections to avoid scanning unrelated messages
+    const relevantMsgIds = new Set();
+    currentItems.forEach(item => {
+        const parts = item.uniqueId.split('_');
+        if (parts.length >= 2) {
+            relevantMsgIds.add(parts[0] + '_' + parts[1]);
+        }
+    });
 
-        allSelectables.forEach(block => {
-            const secId = getSectionId(msgId, block);
-            if (!secId) return;
+    isUpdatingVisuals = true;
+    try {
+        const turns = getAssistantMessages();
 
-            let badgeText = itemNumberMap.get(secId);
-            if (!badgeText && block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) {
-                // Fallback check for code items stored with legacy div/pre tag prefix
-                for (const [storedId, num] of itemNumberMap.entries()) {
-                    if (storedId.startsWith(msgId) && (storedId.includes('_div_') || storedId.includes('_pre_'))) {
-                        const codeTxt = (block.textContent || "").replace(/\s+/g, '').replace(/\W/g, '');
-                        if (codeTxt.length > 5 && storedId.endsWith(codeTxt.substring(0, 10))) {
-                            badgeText = num;
-                            break;
+        turns.forEach(msgBlock => {
+            const msgId = getStableMessageId(msgBlock);
+            const isParentSelected = selectedIds.has(msgId);
+            const hasSectionSelected = relevantMsgIds.has(msgId);
+
+            // Fast skip: if neither this message nor any of its sections are selected,
+            // quickly clean up any stale active classes/badges in this turn and skip!
+            if (!isParentSelected && !hasSectionSelected) {
+                if (msgBlock.querySelector('.section-selected-active, .section-number-badge')) {
+                    msgBlock.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
+                    msgBlock.querySelectorAll('.section-number-badge').forEach(el => el.remove());
+                }
+                return;
+            }
+
+            const allSelectables = Array.from(msgBlock.querySelectorAll(SECTION_SELECTORS));
+
+            allSelectables.forEach(block => {
+                const secId = getSectionId(msgId, block, msgBlock);
+                if (!secId) return;
+
+                let badgeText = itemNumberMap.get(secId);
+                if (!badgeText && block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], pre')) {
+                    // Fallback check for code items stored with legacy div/pre tag prefix
+                    for (const [storedId, num] of itemNumberMap.entries()) {
+                        if (storedId.startsWith(msgId) && (storedId.includes('_div_') || storedId.includes('_pre_'))) {
+                            const codeTxt = (block.textContent || "").replace(/\s+/g, '').replace(/\W/g, '');
+                            if (codeTxt.length > 5 && storedId.endsWith(codeTxt.substring(0, 10))) {
+                                badgeText = num;
+                                break;
+                            }
                         }
                     }
                 }
-            }
-            const isSelected = !!badgeText || isParentSelected;
+                const isSelected = !!badgeText || isParentSelected;
 
-            if (isSelected) {
-                if (block.classList.contains('group/imagegen-image')) block.classList.add('generated-image-wrapper-active');
-                else block.classList.add('section-selected-active');
-            } else {
-                if (block.classList.contains('group/imagegen-image')) block.classList.remove('generated-image-wrapper-active');
-                else block.classList.remove('section-selected-active');
-            }
-
-            let badge = block.querySelector(':scope > .section-number-badge');
-            if (badgeText && !isParentSelected) {
-                if (!badge) {
-                    badge = document.createElement('div');
-                    let extraCls = '';
-                    if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
-                    else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
-                    else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
-                    badge.className = 'section-number-badge' + extraCls;
-                    if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
-                    else block.insertBefore(badge, block.firstChild);
+                if (isSelected) {
+                    if (block.classList.contains('group/imagegen-image')) block.classList.add('generated-image-wrapper-active');
+                    else block.classList.add('section-selected-active');
+                } else {
+                    if (block.classList.contains('group/imagegen-image')) block.classList.remove('generated-image-wrapper-active');
+                    else block.classList.remove('section-selected-active');
                 }
-                if (badge.innerText !== badgeText) badge.innerText = badgeText;
-            } else {
-                if (badge) badge.remove();
-            }
+
+                let badge = block.querySelector(':scope > .section-number-badge');
+                if (badgeText && !isParentSelected) {
+                    if (!badge) {
+                        badge = document.createElement('div');
+                        let extraCls = '';
+                        if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
+                        else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
+                        else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], pre')) extraCls = ' code-block-badge';
+                        badge.className = 'section-number-badge' + extraCls;
+                        if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
+                        else block.insertBefore(badge, block.firstChild);
+                    }
+                    if (badge.innerText !== badgeText) badge.innerText = badgeText;
+                } else {
+                    if (badge) badge.remove();
+                }
+            });
         });
-    });
+    } finally {
+        isUpdatingVisuals = false;
+    }
 }
 
 function scanMessagesForCheckboxes() {
@@ -3518,6 +3563,9 @@ async function initApp() {
                         node.id === 'global-settings-popup' ||
                         node.classList?.contains('custom-local-export-wrapper') || 
                         node.classList?.contains('msg-checkbox') ||
+                        node.classList?.contains('section-number-badge') ||
+                        node.classList?.contains('section-selected-active') ||
+                        node.classList?.contains('section-hover-active') ||
                         node.classList?.contains('custom-export-buttons')) {
                         continue;
                     }
@@ -3621,7 +3669,7 @@ function findElementById(targetId) {
             const turnContainer = msg.closest('article') || msg.closest('.agent-turn') || msg;
             const selectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
             for (const sec of selectables) {
-                if (getSectionId(msgId, sec) === targetId) return sec;
+                if (getSectionId(msgId, sec, turnContainer) === targetId) return sec;
             }
         }
     }
