@@ -3037,7 +3037,22 @@ function normalizeCodeBlocks(root) {
                             if (node.nodeType === 1 && (node.className || node.querySelector?.('[class*="syntax"], [class*="hljs"], [class*="cm-"]'))) {
                                 hasSpans = true;
                             }
-                            newCode.appendChild(node.cloneNode(true));
+                            const nodeCloned = node.cloneNode(true);
+                            if (nodeCloned.nodeType === 1 && !nodeCloned.style?.color) {
+                                const cls = (nodeCloned.className || '').toLowerCase();
+                                if (cls.includes('keyword') || cls.includes('operator')) {
+                                    nodeCloned.style.cssText = 'color: #cf222e !important; font-weight: bold;';
+                                } else if (cls.includes('string')) {
+                                    nodeCloned.style.cssText = 'color: #116329 !important;';
+                                } else if (cls.includes('literal') || cls.includes('number')) {
+                                    nodeCloned.style.cssText = 'color: #0550ae !important; font-weight: bold;';
+                                } else if (cls.includes('function') || cls.includes('variable')) {
+                                    nodeCloned.style.cssText = 'color: #8250df !important;';
+                                } else if (cls.includes('comment')) {
+                                    nodeCloned.style.cssText = 'color: #6e7781 !important; font-style: italic;';
+                                }
+                            }
+                            newCode.appendChild(nodeCloned);
                         });
                     }
                     if (idx < cmLines.length - 1) {
@@ -3054,7 +3069,22 @@ function normalizeCodeBlocks(root) {
                     if (node.nodeType === 1 && (node.className || node.querySelector?.('[class*="syntax"], [class*="hljs"]'))) {
                         hasSpans = true;
                     }
-                    newCode.appendChild(node.cloneNode(true));
+                    const nodeCloned = node.cloneNode(true);
+                    if (nodeCloned.nodeType === 1 && !nodeCloned.style?.color) {
+                        const cls = (nodeCloned.className || '').toLowerCase();
+                        if (cls.includes('keyword') || cls.includes('operator')) {
+                            nodeCloned.style.cssText = 'color: #cf222e !important; font-weight: bold;';
+                        } else if (cls.includes('string')) {
+                            nodeCloned.style.cssText = 'color: #116329 !important;';
+                        } else if (cls.includes('literal') || cls.includes('number')) {
+                            nodeCloned.style.cssText = 'color: #0550ae !important; font-weight: bold;';
+                        } else if (cls.includes('function') || cls.includes('variable')) {
+                            nodeCloned.style.cssText = 'color: #8250df !important;';
+                        } else if (cls.includes('comment')) {
+                            nodeCloned.style.cssText = 'color: #6e7781 !important; font-style: italic;';
+                        }
+                    }
+                    newCode.appendChild(nodeCloned);
                 });
             } else {
                 newCode.textContent = rawText;
@@ -3069,25 +3099,34 @@ function normalizeCodeBlocks(root) {
             hasSpans = false;
         }
 
-        // 3. Create standardized pre element with explicit text color
+        // 3. Create standardized wrapper card
+        const wrapper = document.createElement('div');
+        wrapper.style.cssText = 'margin: 14px 0; page-break-inside: avoid; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; background: #f8fafc;';
+
+        // Add language header bar if language is identified
+        if (lang && !['code', 'text', 'copy', 'plaintext', 'plain'].includes(lang.toLowerCase())) {
+            const headerBar = document.createElement('div');
+            headerBar.className = 'code-header';
+            headerBar.style.cssText = 'display: flex; align-items: center; gap: 6px; background: #f1f5f9; padding: 6px 14px; border-bottom: 1px solid #e2e8f0; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 8.5pt; font-weight: 600; color: #475569;';
+            headerBar.innerHTML = `<span style="color: #64748b; font-family: monospace; font-size: 9pt;">&lt;/&gt;</span><span> ${lang.toUpperCase()}</span>`;
+            wrapper.appendChild(headerBar);
+        }
+
+        // 4. Create standardized pre element
         const pre = document.createElement('pre');
         pre.className = lang ? `language-${lang.toLowerCase()} highlight` : 'highlight';
         if (hasSpans) {
             pre.setAttribute('data-code-processed', 'true');
         }
-        pre.style.cssText = 'white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 8px 0 14px 0; line-height: 1.5; font-size: 9pt; color: #1e293b;';
+        pre.style.cssText = 'white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; background: transparent; padding: 12px 16px; margin: 0; line-height: 1.45; font-size: 9pt; border: none;';
         
-        // Critical compatibility wrapper: wrap code in div.cm-content so legacy/remote
-        // backends (which look for cm_content) do NOT clear or empty the pre block!
+        // Compatibility wrapper: wrap code in div.cm-content
         const cmDiv = document.createElement('div');
         cmDiv.className = 'cm-content';
         cmDiv.appendChild(newCode);
         pre.appendChild(cmDiv);
 
-        const wrapper = document.createElement('div');
-        wrapper.style.cssText = 'margin: 14px 0; page-break-inside: avoid;';
         wrapper.appendChild(pre);
-
         topContainer.replaceWith(wrapper);
     });
 }
