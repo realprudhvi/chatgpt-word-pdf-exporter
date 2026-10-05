@@ -273,13 +273,34 @@ function cleanSourceCitations(container) {
     sourceIcons.forEach(icon => icon.remove());
 }
 
+function getActiveConversationRoot() {
+    const activePage = document.querySelector('[data-app-shell-active-page="true"]');
+    if (activePage) return activePage;
+
+    const mains = Array.from(document.querySelectorAll('main'));
+    const visibleMains = mains.filter(m => !m.closest('[data-app-shell-active-page="false"]') && !m.closest('[aria-hidden="true"]') && !m.hasAttribute('hidden'));
+    if (visibleMains.length > 0) return visibleMains[visibleMains.length - 1];
+
+    return document;
+}
+
+function isElementActive(el) {
+    if (!el) return false;
+    if (el.closest('[data-app-shell-active-page="false"]')) return false;
+    if (el.closest('[aria-hidden="true"]')) return false;
+    if (el.closest('[hidden]')) return false;
+    return true;
+}
+
 function getAssistantMessages() {
+    const root = getActiveConversationRoot();
+
     // 1. Direct match on assistant role attribute on any tag
-    let msgs = Array.from(document.querySelectorAll('[data-message-author-role="assistant"]'));
+    let msgs = Array.from(root.querySelectorAll('[data-message-author-role="assistant"]')).filter(isElementActive);
     if (msgs.length > 0) return msgs;
 
     // 2. Fallback for newer ChatGPT layouts where role attribute may be on article/turn container
-    const turns = Array.from(document.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]'));
+    const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]')).filter(isElementActive);
     const assistantTurns = turns.filter(turn => {
         return !turn.querySelector('[data-message-author-role="user"]') && 
                !turn.querySelector('[data-user-message-bubble]') &&
@@ -288,7 +309,7 @@ function getAssistantMessages() {
     if (assistantTurns.length > 0) return assistantTurns;
 
     // 3. Modern ChatGPT turns (data-chatgpt-agent-turn-start)
-    const agentTurnStarts = Array.from(document.querySelectorAll('[data-chatgpt-agent-turn-start]'));
+    const agentTurnStarts = Array.from(root.querySelectorAll('[data-chatgpt-agent-turn-start]')).filter(isElementActive);
     if (agentTurnStarts.length > 0) {
         return agentTurnStarts.map(span => {
             return span.closest('[class*="block-"]') || span.parentElement || span;
@@ -296,7 +317,7 @@ function getAssistantMessages() {
     }
 
     // 4. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
-    const markdowns = Array.from(document.querySelectorAll('.markdown, [class*="MarkdownRoot"]'));
+    const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"]')).filter(isElementActive);
     const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-user-message-bubble]'));
     if (filtered.length > 0) return filtered;
 
@@ -304,11 +325,12 @@ function getAssistantMessages() {
 }
 
 function getUserMessages() {
-    let bubbles = Array.from(document.querySelectorAll('[data-user-message-bubble="true"]'));
+    const root = getActiveConversationRoot();
+    let bubbles = Array.from(root.querySelectorAll('[data-user-message-bubble="true"]')).filter(isElementActive);
     if (bubbles.length > 0) return bubbles;
-    let msgs = Array.from(document.querySelectorAll('[data-message-author-role="user"]'));
+    let msgs = Array.from(root.querySelectorAll('[data-message-author-role="user"]')).filter(isElementActive);
     if (msgs.length > 0) return msgs;
-    return Array.from(document.querySelectorAll('.user-message'));
+    return Array.from(root.querySelectorAll('.user-message')).filter(isElementActive);
 }
 
 function escapeHtml(str) {
@@ -2959,57 +2981,71 @@ function normalizeCodeBlocks(root) {
         if (header) {
             const labelEl = header.querySelector('[class*="truncate"], [class*="capitalize"], span');
             if (labelEl) {
-                const fullTxt = labelEl.textContent.trim();
+                let fullTxt = labelEl.textContent.trim();
+                fullTxt = fullTxt.replace(/run$/i, '').trim();
                 if (['plain text', 'plaintext', 'plain', 'text', 'code', 'copy'].includes(fullTxt.toLowerCase())) {
                     lang = "";
                 } else {
                     lang = fullTxt.split(/\s+/)[0];
+                    lang = lang.replace(/run$/i, '').trim();
                 }
             }
         }
 
-        // 2. Extract code text (preserving all newlines)
+        // 2. Extract code element and preserve syntax spans
         const codeEl = topContainer.querySelector('code');
         const cmEditor = topContainer.querySelector('.cm-editor');
-        let codeText = "";
-
-        if (codeEl) {
-            codeText = codeEl.textContent || "";
-        } else if (cmEditor) {
-            const lines = cmEditor.querySelectorAll('.cm-line');
-            if (lines.length > 0) {
-                codeText = Array.from(lines).map(l => l.textContent).join('\n');
-            } else {
-                codeText = cmEditor.textContent || "";
-            }
-        }
-
-        if (!codeText && !codeEl && !cmEditor) return;
-
-        codeText = codeText.replace(/\u00a0/g, ' ');
-
-        // 3. Create standardized pre/code element compatible with DOCX and PDF
-        const pre = document.createElement('pre');
-        pre.className = 'highlight';
-        pre.setAttribute('data-code-processed', 'true');
-        pre.style.cssText = 'white-space: pre-wrap; font-family: monospace; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 12px; margin: 10px 0;';
-
-        const cmContent = document.createElement('div');
-        cmContent.className = 'cm-content';
-        const lines = codeText.split('\n');
-        lines.forEach((line, idx) => {
-            cmContent.appendChild(document.createTextNode(line));
-            if (idx < lines.length - 1) {
-                cmContent.appendChild(document.createElement('br'));
-            }
-        });
-        pre.appendChild(cmContent);
-
-        const newCode = document.createElement('code');
+        
+        let newCode = document.createElement('code');
         if (lang && !['code', 'text', 'copy', 'plaintext'].includes(lang.toLowerCase())) {
             newCode.className = `language-${lang.toLowerCase()}`;
         }
-        newCode.textContent = codeText;
+
+        let hasSpans = false;
+
+        if (cmEditor) {
+            const cmLines = cmEditor.querySelectorAll('.cm-line');
+            if (cmLines.length > 0) {
+                cmLines.forEach((line, idx) => {
+                    const childNodes = Array.from(line.childNodes);
+                    if (childNodes.length > 0) {
+                        childNodes.forEach(node => {
+                            if (node.nodeType === 1 && (node.className || node.querySelector?.('[class*="syntax"], [class*="hljs"], [class*="cm-"]'))) {
+                                hasSpans = true;
+                            }
+                            newCode.appendChild(node.cloneNode(true));
+                        });
+                    }
+                    if (idx < cmLines.length - 1) {
+                        newCode.appendChild(document.createTextNode('\n'));
+                    }
+                });
+            } else {
+                newCode.textContent = (cmEditor.textContent || "").replace(/\u00a0/g, ' ');
+            }
+        } else if (codeEl) {
+            const childNodes = Array.from(codeEl.childNodes);
+            if (childNodes.length > 0) {
+                childNodes.forEach(node => {
+                    if (node.nodeType === 1 && (node.className || node.querySelector?.('[class*="syntax"], [class*="hljs"]'))) {
+                        hasSpans = true;
+                    }
+                    newCode.appendChild(node.cloneNode(true));
+                });
+            } else {
+                newCode.textContent = (codeEl.textContent || "").replace(/\u00a0/g, ' ');
+            }
+        } else {
+            return;
+        }
+
+        // 3. Create standardized pre element
+        const pre = document.createElement('pre');
+        pre.className = lang ? `language-${lang.toLowerCase()} highlight` : 'highlight';
+        if (hasSpans) {
+            pre.setAttribute('data-code-processed', 'true');
+        }
+        pre.style.cssText = 'white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 4px 0 14px 0; line-height: 1.5; font-size: 9pt;';
         pre.appendChild(newCode);
 
         const wrapper = document.createElement('div');
@@ -3018,7 +3054,7 @@ function normalizeCodeBlocks(root) {
             const langBadge = document.createElement('div');
             langBadge.className = 'code-lang-label';
             langBadge.textContent = lang;
-            langBadge.style.cssText = 'font-weight: 600; font-size: 8.5pt; color: #57606a; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
+            langBadge.style.cssText = 'font-weight: 700; font-size: 8pt; color: #475569; background: #e2e8f0; display: inline-block; padding: 2px 8px; border-radius: 4px; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
             wrapper.appendChild(langBadge);
         }
         wrapper.appendChild(pre);
@@ -3200,8 +3236,22 @@ async function initApp() {
     const observerTarget = document.body;
     if (!observerTarget) return;
 
+    let lastUrl = location.href;
+    window.addEventListener('popstate', () => {
+        if (location.href !== lastUrl) {
+            lastUrl = location.href;
+            scanMessagesForCheckboxes();
+            addLocalButtons();
+        }
+    });
+
     const observer = new MutationObserver((mutations) => {
         let shouldScan = false;
+
+        if (location.href !== lastUrl) {
+            lastUrl = location.href;
+            shouldScan = true;
+        }
         
         for (const m of mutations) {
             for (const node of m.addedNodes) {

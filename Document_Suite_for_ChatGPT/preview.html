@@ -31,7 +31,35 @@
         
         /* Code & Math */
         pre { background: transparent; padding: 0; }
+        pre.highlight { padding: 12px 16px; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; line-height: 1.5; font-size: 13px; }
+        body.light pre.highlight { background: #f8fafc; border: 1px solid #e2e8f0; }
+        body.dark pre.highlight { background: #262626; border: 1px solid #3e3e3e; }
         code.hljs { padding: 15px; border-radius: 6px; font-family: Consolas, monospace; border: 1px solid #444; }
+
+        /* ChatGPT Codex Syntax Highlighting */
+        body.light .text-codex-syntax-keyword { color: #cf222e !important; font-weight: bold; }
+        body.light .text-codex-syntax-string { color: #116329 !important; }
+        body.light .text-codex-syntax-variable { color: #8250df !important; }
+        body.light .text-codex-syntax-literal { color: #0550ae !important; font-weight: bold; }
+        body.light .text-codex-syntax-number { color: #0550ae !important; }
+        body.light .text-codex-syntax-attribute { color: #116329 !important; }
+        body.light .text-codex-syntax-name { color: #0550ae !important; font-weight: 600; }
+        body.light .text-codex-syntax-operator { color: #cf222e !important; }
+        body.light .text-codex-syntax-comment { color: #6e7781 !important; font-style: italic; }
+        body.light .text-codex-syntax-function { color: #8250df !important; font-weight: 600; }
+        body.light .text-codex-syntax-type { color: #0550ae !important; }
+
+        body.dark .text-codex-syntax-keyword { color: #ff7b72 !important; font-weight: bold; }
+        body.dark .text-codex-syntax-string { color: #7ee787 !important; }
+        body.dark .text-codex-syntax-variable { color: #d2a8ff !important; }
+        body.dark .text-codex-syntax-literal { color: #79c0ff !important; font-weight: bold; }
+        body.dark .text-codex-syntax-number { color: #79c0ff !important; }
+        body.dark .text-codex-syntax-attribute { color: #7ee787 !important; }
+        body.dark .text-codex-syntax-name { color: #79c0ff !important; font-weight: 600; }
+        body.dark .text-codex-syntax-operator { color: #ff7b72 !important; }
+        body.dark .text-codex-syntax-comment { color: #8b949e !important; font-style: italic; }
+        body.dark .text-codex-syntax-function { color: #d2a8ff !important; font-weight: 600; }
+        body.dark .text-codex-syntax-type { color: #79c0ff !important; }
     </style>
     
     <link id="hljs-theme" rel="stylesheet" href="">
