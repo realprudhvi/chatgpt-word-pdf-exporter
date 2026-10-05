@@ -38,7 +38,7 @@ let activeExportBtn = null;
 let activeExportFormat = null;
 let hasShownShortcutTip = false;
 let isSelectionMode = false;
-let isSectionSelectionEnabled = false; 
+let isSectionSelectionEnabled = true; 
 let stateLoop = null; 
 
 const DEFAULT_STATE = {
@@ -50,7 +50,7 @@ const DEFAULT_STATE = {
     }],
     activeListId: 'default',
     isSelectionMode: false,
-    isSectionSelectionEnabled: false,
+    isSectionSelectionEnabled: true,
     exportScopeId: 'all',
     
     settings: {
@@ -502,7 +502,7 @@ function getStableMessageId(msgElement) {
     msgElement.dataset.exStableId = finalId;
     return finalId;
 }
-const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [class*="TableWrapper"], div[class*="table-wrapper"]';
+const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="TableWrapper"], div[class*="table-wrapper"]';
 
 function cleanHtmlForPreview(rawHtml) {
     const tempDiv = document.createElement('div');
@@ -1707,26 +1707,140 @@ function addCustomStyles() {
         :root.dark body.selection-active [data-message-author-role="assistant"]:hover,
         :root.dark body.selection-active article[data-testid^="conversation-turn-"]:hover { background-color: rgba(255,255,255,0.05); }
 
-        body.selection-active .section-hover-active, body.selection-active .section-selected-active { position: relative !important; box-sizing: border-box !important; overflow: visible !important; }
+        /* Left gutter for markdown container during selection mode so badges are never clipped */
+        body.selection-active .markdown,
+        body.selection-active [class*="MarkdownRoot"] {
+            padding-left: 38px !important;
+            transition: padding-left 0.2s ease;
+        }
+
+        body.selection-active .section-hover-active, 
+        body.selection-active .section-selected-active { 
+            position: relative !important; 
+            box-sizing: border-box !important; 
+        }
+
+        body.selection-active :is(p, blockquote, table).section-hover-active,
+        body.selection-active :is(p, blockquote, table).section-selected-active {
+            overflow: visible !important;
+        }
+
         body.selection-active :is(p, pre, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .katex-block, .math-display, div.overflow-x-auto).section-hover-active,
-        body.selection-active :is(p, pre, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .katex-block, .math-display, div.overflow-x-auto).section-selected-active { display: block !important; width: 100% !important; }
-        body.selection-active table.section-hover-active, body.selection-active table.section-selected-active { display: table !important; width: 100% !important; border-collapse: separate !important; margin-left: 0 !important; }
-        body.selection-active .generated-image-wrapper-active { display: block !important; width: fit-content !important; outline: 3px dashed var(--ex-section-border) !important; outline-offset: 4px; border-radius: 16px; z-index: 10; cursor: pointer; }
-        body.selection-active .section-hover-active::before { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--ex-section-hover); box-shadow: inset 2px 0 0 var(--ex-section-border); pointer-events: none; z-index: 5; border-radius: 4px; }
-        body.selection-active .section-selected-active::after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; border: 2px dashed var(--ex-section-border); border-radius: 4px; pointer-events: none; z-index: 10; }
+        body.selection-active :is(p, pre, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .katex-block, .math-display, div.overflow-x-auto).section-selected-active { 
+            display: block !important; 
+            width: 100% !important; 
+        }
+
+        body.selection-active table.section-hover-active, 
+        body.selection-active table.section-selected-active { 
+            display: table !important; 
+            width: 100% !important; 
+            border-collapse: separate !important; 
+            margin-left: 0 !important; 
+        }
+
+        /* Preserve roundness on code blocks and writing blocks: retain overflow clipping & curved borders */
+        body.selection-active [class*="CodeSurface"].section-hover-active,
+        body.selection-active [class*="CodeSurface"].section-selected-active,
+        body.selection-active [data-markdown-copy="code-block"].section-hover-active,
+        body.selection-active [data-markdown-copy="code-block"].section-selected-active,
+        body.selection-active [class*="CodeBlock-"].section-hover-active,
+        body.selection-active [class*="CodeBlock-"].section-selected-active,
+        body.selection-active [data-testid="chatgpt-writing-block"].section-hover-active,
+        body.selection-active [data-testid="chatgpt-writing-block"].section-selected-active,
+        body.selection-active .group\/writing-block-surface.section-hover-active,
+        body.selection-active .group\/writing-block-surface.section-selected-active {
+            overflow: hidden !important;
+            border-radius: inherit !important;
+        }
+
+        body.selection-active .section-hover-active::before { 
+            content: ""; 
+            position: absolute; 
+            top: 0; left: 0; right: 0; bottom: 0; 
+            background-color: var(--ex-section-hover); 
+            box-shadow: inset 2px 0 0 var(--ex-section-border); 
+            pointer-events: none; 
+            z-index: 5; 
+            border-radius: inherit !important; 
+        }
+
+        body.selection-active .section-selected-active::after { 
+            content: ""; 
+            position: absolute; 
+            top: 0; left: 0; right: 0; bottom: 0; 
+            border: 2px dashed var(--ex-section-border); 
+            border-radius: inherit !important; 
+            pointer-events: none; 
+            z-index: 10; 
+        }
+
+        body.selection-active .generated-image-wrapper-active { 
+            display: block !important; 
+            width: fit-content !important; 
+            outline: 3px dashed var(--ex-section-border) !important; 
+            outline-offset: 4px; 
+            border-radius: 16px; 
+            z-index: 10; 
+            cursor: pointer; 
+        }
         body.selection-active .generated-image-wrapper-active::after { display: none !important; }
         body.selection-active .generated-image-wrapper-active::before { display: none !important; }
+
         .section-number-badge { display: none; }
-        body.selection-active .section-number-badge { display: inline-flex !important; position: absolute !important; top: 50% !important; left: -44px !important; transform: translateY(-50%) !important; background: var(--ex-handle-bg, #ffffff) !important; color: var(--ex-handle-text, #111827) !important; border: 1.5px solid var(--ex-border-color, #444) !important; min-width: 28px !important; height: 22px !important; border-radius: 6px !important; padding: 0 4px !important; align-items: center !important; justify-content: center !important; font-size: 11px !important; font-weight: 700 !important; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important; z-index: 25 !important; pointer-events: none !important; white-space: nowrap !important; line-height: 1 !important; }
-        .generated-image-badge { top: -15px !important; left: -15px !important; transform: none !important; z-index: 99999 !important; }
+        body.selection-active .section-number-badge { 
+            display: inline-flex !important; 
+            position: absolute !important; 
+            top: 50% !important; 
+            left: -34px !important; 
+            transform: translateY(-50%) !important; 
+            background: var(--ex-handle-bg, #ffffff) !important; 
+            color: var(--ex-handle-text, #111827) !important; 
+            border: 1.5px solid var(--ex-border-color, #444) !important; 
+            min-width: 28px !important; 
+            height: 22px !important; 
+            border-radius: 6px !important; 
+            padding: 0 4px !important; 
+            align-items: center !important; 
+            justify-content: center !important; 
+            font-size: 11px !important; 
+            font-weight: 700 !important; 
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; 
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important; 
+            z-index: 25 !important; 
+            pointer-events: none !important; 
+            white-space: nowrap !important; 
+            line-height: 1 !important; 
+        }
+
+        .generated-image-badge { 
+            top: -15px !important; 
+            left: -15px !important; 
+            transform: none !important; 
+            z-index: 99999 !important; 
+        }
+
         body.selection-active .writing-block-badge,
         body.selection-active [data-testid="chatgpt-writing-block"] > .section-number-badge,
         body.selection-active .group\/writing-block-surface > .section-number-badge {
             top: -12px !important;
             left: 14px !important;
             transform: none !important;
-            z-index: 99999 !important;
+            z-index: 99999 !important; 
         }
+
+        /* Code block badge: neatly placed in header bar next to Copy button */
+        body.selection-active .code-block-badge,
+        body.selection-active [class*="CodeSurface"] > .section-number-badge,
+        body.selection-active [data-markdown-copy="code-block"] > .section-number-badge,
+        body.selection-active [class*="CodeBlock-"] > .section-number-badge {
+            top: 10px !important;
+            right: 56px !important;
+            left: auto !important;
+            transform: none !important;
+            z-index: 25 !important;
+        }
+
         .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
         .switch input { opacity: 0; width: 0; height: 0; }
         .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--ex-clear-bg); border: 1px solid var(--ex-border-color); transition: .25s; border-radius: 34px; }
@@ -1924,6 +2038,8 @@ function getSectionId(parentMsgId, sectionElement) {
     if (sectionElement.classList.contains('group/imagegen-image')) tag = "gen-img";
     const isWritingBlock = sectionElement.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]');
     if (isWritingBlock) tag = 'writing-block';
+    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], pre');
+    if (isCodeBlock) tag = 'code-block';
 
     let uniqueSuffix = "";
     let globalIndex = -1;
@@ -1940,6 +2056,14 @@ function getSectionId(parentMsgId, sectionElement) {
         const titleEl = sectionElement.querySelector('textarea, [name="subject"], [class*="title"], header div');
         const text = (sectionElement.getAttribute('data-markdown-copy-text') || titleEl?.value || titleEl?.textContent || sectionElement.textContent || "").trim();
         uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
+    }
+    else if (tag === 'code-block') {
+        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], pre';
+        const allCode = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !isNestedInList(el, turnContainer.querySelectorAll(selector)));
+        globalIndex = allCode.indexOf(sectionElement);
+        const codeEl = sectionElement.querySelector('code, pre') || sectionElement;
+        const text = (codeEl.textContent || "").trim();
+        uniqueSuffix = "code_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
     }
     else {
         let selector = tag;
@@ -1996,7 +2120,19 @@ function updateSectionVisuals() {
             const secId = getSectionId(msgId, block);
             if (!secId) return;
 
-            const badgeText = itemNumberMap.get(secId);
+            let badgeText = itemNumberMap.get(secId);
+            if (!badgeText && block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) {
+                // Fallback check for code items stored with legacy div/pre tag prefix
+                for (const [storedId, num] of itemNumberMap.entries()) {
+                    if (storedId.startsWith(msgId) && (storedId.includes('_div_') || storedId.includes('_pre_'))) {
+                        const codeTxt = (block.textContent || "").replace(/\s+/g, '').replace(/\W/g, '');
+                        if (codeTxt.length > 5 && storedId.endsWith(codeTxt.substring(0, 10))) {
+                            badgeText = num;
+                            break;
+                        }
+                    }
+                }
+            }
             const isSelected = !!badgeText || isParentSelected;
 
             if (isSelected) {
@@ -2014,6 +2150,7 @@ function updateSectionVisuals() {
                     let extraCls = '';
                     if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
                     else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
+                    else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
                     badge.className = 'section-number-badge' + extraCls;
                     if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
                     else block.insertBefore(badge, block.firstChild);
@@ -2299,6 +2436,11 @@ function addGlobalButtons() {
         toggle.checked = isSelectionMode;
         toggle.addEventListener('change', (e) => {
             isSelectionMode = e.target.checked;
+            if (isSelectionMode) {
+                isSectionSelectionEnabled = true;
+                const secTog = document.getElementById('section-select-toggle');
+                if (secTog) secTog.checked = true;
+            }
             saveState();
             toggleSelectionModeUI();
         });
@@ -3354,6 +3496,9 @@ async function initApp() {
             lastUrl = location.href;
             scanMessagesForCheckboxes();
             addLocalButtons();
+            if (isSelectionMode) {
+                updateSectionVisuals();
+            }
         }
     });
 
@@ -3389,13 +3534,21 @@ async function initApp() {
                 scanMessagesForCheckboxes();
                 addLocalButtons();
                 removeUpgradePromo();
+                if (isSelectionMode) {
+                    updateSectionVisuals();
+                }
             }, 500);
         }
     });
 
     observer.observe(observerTarget, { childList: true, subtree: true });
     
-    scanMessagesForCheckboxes();
+    // Restore selection mode UI and visual highlights if active on startup
+    if (isSelectionMode) {
+        toggleSelectionModeUI();
+    } else {
+        scanMessagesForCheckboxes();
+    }
     addLocalButtons();
     removeUpgradePromo();
 
