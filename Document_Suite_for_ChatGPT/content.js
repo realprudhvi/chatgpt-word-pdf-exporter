@@ -1461,6 +1461,7 @@ async function captureSectionContent(element) {
         const clone = element.cloneNode(true);
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, button, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
+        normalizeCodeBlocks(clone);
         
         if (clone.tagName === 'UL') {
             clone.style.listStyleType = 'disc';
@@ -2652,6 +2653,7 @@ function exportSingleItem(item, format, btnElement) {
     tempDiv.innerHTML = item.html || '';
     tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
     cleanSourceCitations(tempDiv);
+    normalizeCodeBlocks(tempDiv);
     tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
     if (globalSettings.removeHorizontalLines) {
         tempDiv.querySelectorAll('hr').forEach(el => el.remove());
@@ -2695,6 +2697,7 @@ function exportFolder(folderId, format, btnElement) {
         tempDiv.innerHTML = html;
         tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
         cleanSourceCitations(tempDiv);
+        normalizeCodeBlocks(tempDiv);
         tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         if (globalSettings.removeHorizontalLines) {
             tempDiv.querySelectorAll('hr').forEach(el => el.remove());
@@ -2757,6 +2760,7 @@ function exportEntireList(format, btnElement) {
         
         tempDiv.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
         cleanSourceCitations(tempDiv);
+        normalizeCodeBlocks(tempDiv);
         tempDiv.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         if (globalSettings.removeHorizontalLines) {
             tempDiv.querySelectorAll('hr').forEach(el => el.remove());
@@ -2996,6 +3000,26 @@ function normalizeCodeBlocks(root) {
         const codeEl = topContainer.querySelector('code');
         const cmEditor = topContainer.querySelector('.cm-editor');
         
+        let rawText = "";
+        if (codeEl) {
+            rawText = (codeEl.innerText || codeEl.textContent || "").replace(/\u00a0/g, ' ');
+        } else if (cmEditor) {
+            const cmLines = cmEditor.querySelectorAll('.cm-line');
+            if (cmLines.length > 0) {
+                rawText = Array.from(cmLines).map(l => l.innerText || l.textContent || "").join('\n').replace(/\u00a0/g, ' ');
+            }
+            if (!rawText.trim()) {
+                rawText = (cmEditor.innerText || cmEditor.textContent || "").replace(/\u00a0/g, ' ');
+            }
+        } else {
+            const anyPre = topContainer.querySelector('pre') || topContainer.querySelector('[class*="chatgpt-code-scrollport"]') || topContainer.querySelector('[class*="InlineCodePane"]');
+            if (anyPre) {
+                rawText = (anyPre.innerText || anyPre.textContent || "").replace(/\u00a0/g, ' ');
+            }
+        }
+
+        if (!rawText.trim() && !codeEl && !cmEditor) return;
+
         let newCode = document.createElement('code');
         if (lang && !['code', 'text', 'copy', 'plaintext'].includes(lang.toLowerCase())) {
             newCode.className = `language-${lang.toLowerCase()}`;
@@ -3021,7 +3045,7 @@ function normalizeCodeBlocks(root) {
                     }
                 });
             } else {
-                newCode.textContent = (cmEditor.textContent || "").replace(/\u00a0/g, ' ');
+                newCode.textContent = rawText;
             }
         } else if (codeEl) {
             const childNodes = Array.from(codeEl.childNodes);
@@ -3033,30 +3057,29 @@ function normalizeCodeBlocks(root) {
                     newCode.appendChild(node.cloneNode(true));
                 });
             } else {
-                newCode.textContent = (codeEl.textContent || "").replace(/\u00a0/g, ' ');
+                newCode.textContent = rawText;
             }
         } else {
-            return;
+            newCode.textContent = rawText;
         }
 
-        // 3. Create standardized pre element
+        // CRITICAL: If newCode has no text or is empty, ALWAYS populate with rawText!
+        if (!newCode.textContent || !newCode.textContent.trim()) {
+            newCode.textContent = rawText;
+            hasSpans = false;
+        }
+
+        // 3. Create standardized pre element with explicit text color
         const pre = document.createElement('pre');
         pre.className = lang ? `language-${lang.toLowerCase()} highlight` : 'highlight';
         if (hasSpans) {
             pre.setAttribute('data-code-processed', 'true');
         }
-        pre.style.cssText = 'white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 4px 0 14px 0; line-height: 1.5; font-size: 9pt;';
+        pre.style.cssText = 'white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; margin: 8px 0 14px 0; line-height: 1.5; font-size: 9pt; color: #1e293b;';
         pre.appendChild(newCode);
 
         const wrapper = document.createElement('div');
         wrapper.style.cssText = 'margin: 14px 0; page-break-inside: avoid;';
-        if (lang && !['code', 'text', 'copy', 'plaintext'].includes(lang.toLowerCase())) {
-            const langBadge = document.createElement('div');
-            langBadge.className = 'code-lang-label';
-            langBadge.textContent = lang;
-            langBadge.style.cssText = 'font-weight: 700; font-size: 8pt; color: #475569; background: #e2e8f0; display: inline-block; padding: 2px 8px; border-radius: 4px; margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;';
-            wrapper.appendChild(langBadge);
-        }
         wrapper.appendChild(pre);
 
         topContainer.replaceWith(wrapper);
