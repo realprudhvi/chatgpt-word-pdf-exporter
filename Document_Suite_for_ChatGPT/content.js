@@ -294,40 +294,34 @@ function isElementActive(el) {
 
 function getAssistantMessages() {
     const root = getActiveConversationRoot();
-    let msgs = [];
 
     // 1. Direct match on assistant role attribute on any tag
-    msgs = Array.from(root.querySelectorAll('[data-message-author-role="assistant"]')).filter(isElementActive);
-    if (msgs.length === 0) {
-        // 2. Fallback for newer ChatGPT layouts where role attribute may be on article/turn container
-        const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]')).filter(isElementActive);
-        const assistantTurns = turns.filter(turn => {
-            return !turn.querySelector('[data-message-author-role="user"]') && 
-                   !turn.querySelector('[data-user-message-bubble]') &&
-                   (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-message-id]'));
+    let msgs = Array.from(root.querySelectorAll('[data-message-author-role="assistant"]')).filter(isElementActive);
+    if (msgs.length > 0) return msgs;
+
+    // 2. Fallback for newer ChatGPT layouts where role attribute may be on article/turn container
+    const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]')).filter(isElementActive);
+    const assistantTurns = turns.filter(turn => {
+        return !turn.querySelector('[data-message-author-role="user"]') && 
+               !turn.querySelector('[data-user-message-bubble]') &&
+               (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-message-id]'));
+    });
+    if (assistantTurns.length > 0) return assistantTurns;
+
+    // 3. Modern ChatGPT turns (data-chatgpt-agent-turn-start)
+    const agentTurnStarts = Array.from(root.querySelectorAll('[data-chatgpt-agent-turn-start]')).filter(isElementActive);
+    if (agentTurnStarts.length > 0) {
+        return agentTurnStarts.map(span => {
+            return span.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') || span.parentElement || span;
         });
-        if (assistantTurns.length > 0) msgs = assistantTurns;
-    }
-    if (msgs.length === 0) {
-        // 3. Modern ChatGPT turns (data-chatgpt-agent-turn-start)
-        const agentTurnStarts = Array.from(root.querySelectorAll('[data-chatgpt-agent-turn-start]')).filter(isElementActive);
-        if (agentTurnStarts.length > 0) {
-            msgs = agentTurnStarts.map(span => {
-                return span.closest('[class^="block-"]:not([class*="writing-block"]), [class*=" block-"]:not([class*="writing-block"])') || span.parentElement || span;
-            });
-        }
-    }
-    if (msgs.length === 0) {
-        // 4. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
-        const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"]')).filter(isElementActive);
-        const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-user-message-bubble]'));
-        if (filtered.length > 0) msgs = filtered;
     }
 
-    msgs.forEach(m => {
-        if (m && m.dataset) m.dataset.exIsAssistantTurn = "true";
-    });
-    return msgs;
+    // 4. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
+    const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"]')).filter(isElementActive);
+    const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-user-message-bubble]'));
+    if (filtered.length > 0) return filtered;
+
+    return [];
 }
 
 function getUserMessages() {
@@ -346,19 +340,14 @@ function escapeHtml(str) {
 
 function getAssistantMessageFromNode(target) {
     if (!target) return null;
-
-    // 1. Fast O(1) check if inside an already tagged assistant turn
-    const tagged = target.closest('[data-ex-is-assistant-turn="true"]');
-    if (tagged) return tagged;
-
-    // 2. Direct containment check with active assistant message turns (tags them)
-    const activeTurns = getAssistantMessages();
-    for (const t of activeTurns) {
-        if (t === target || t.contains(target)) {
-            return t;
-        }
+    if (target.closest?.('[data-message-author-role="user"], [data-user-message-bubble="true"], [class*="user-message"]')) {
+        return null;
     }
-    return null;
+    return target.closest('[data-message-author-role="assistant"]') || 
+           target.closest('article[data-testid^="conversation-turn-"]') || 
+           target.closest('.agent-turn') ||
+           target.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') ||
+           target.closest('.markdown, [class*="MarkdownRoot"]');
 }
 
 function findMessageToolbar(msgBlock) {
@@ -1388,7 +1377,7 @@ async function toggleSectionSelection(parentMsgId, sectionElement) {
 
         
         for (const el of validSelectables) {
-            const sid = getSectionId(parentMsgId, el, turnContainer);
+            const sid = getSectionId(parentMsgId, el);
             if (sid === sectionId) continue; 
 
             const contentData = await captureSectionContent(el);
@@ -2047,13 +2036,8 @@ function addCustomStyles() {
     document.head.appendChild(style);
 }
 
-function getSectionId(parentMsgId, sectionElement, precomputedTurnContainer = null) {
-    if (sectionElement.dataset.exSectionId && sectionElement.dataset.exSectionMsgId === parentMsgId) {
-        return sectionElement.dataset.exSectionId;
-    }
-
-    const turnContainer = precomputedTurnContainer || 
-                          getAssistantMessageFromNode(sectionElement) || 
+function getSectionId(parentMsgId, sectionElement) {
+    const turnContainer = getAssistantMessageFromNode(sectionElement) || 
                           sectionElement.closest('article') || 
                           sectionElement.closest('.agent-turn');
     if (!turnContainer) return null;
@@ -2063,10 +2047,9 @@ function getSectionId(parentMsgId, sectionElement, precomputedTurnContainer = nu
     if (sectionElement.classList.contains('katex-display')) tag = 'katex';
     if (sectionElement.tagName.toLowerCase() === 'table') tag = 'table';
     if (sectionElement.classList.contains('group/imagegen-image')) tag = "gen-img";
+
     const isWritingBlock = sectionElement.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]');
     if (isWritingBlock) tag = 'writing-block';
-    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre');
-    if (isCodeBlock) tag = 'code-block';
 
     let uniqueSuffix = "";
     let globalIndex = -1;
@@ -2078,19 +2061,11 @@ function getSectionId(parentMsgId, sectionElement, precomputedTurnContainer = nu
     } 
     else if (tag === 'writing-block') {
         const selector = '[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]';
-        const allWb = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !isNestedInList(el, turnContainer.querySelectorAll(selector)));
+        const allWb = Array.from(turnContainer.querySelectorAll(selector));
         globalIndex = allWb.indexOf(sectionElement);
         const titleEl = sectionElement.querySelector('textarea, [name="subject"], [class*="title"], header div');
         const text = (sectionElement.getAttribute('data-markdown-copy-text') || titleEl?.value || titleEl?.textContent || sectionElement.textContent || "").trim();
         uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
-    }
-    else if (tag === 'code-block') {
-        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre';
-        const allCode = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !isNestedInList(el, turnContainer.querySelectorAll(selector)));
-        globalIndex = allCode.indexOf(sectionElement);
-        const codeEl = sectionElement.querySelector('code, pre') || sectionElement;
-        const text = (codeEl.textContent || "").trim();
-        uniqueSuffix = "code_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
     }
     else {
         let selector = tag;
@@ -2110,7 +2085,7 @@ function getSectionId(parentMsgId, sectionElement, precomputedTurnContainer = nu
             uniqueSuffix = "img_" + Math.abs(hash);
         } else {
             const clone = sectionElement.cloneNode(true);
-            clone.querySelectorAll('.section-number-badge, .msg-checkbox').forEach(el => el.remove());
+            clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
             cleanSourceCitations(clone);
             uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
         }
@@ -2118,15 +2093,10 @@ function getSectionId(parentMsgId, sectionElement, precomputedTurnContainer = nu
 
     if (globalIndex === -1) return null;
     
-    const finalSecId = `${parentMsgId}_${tag}_${globalIndex}_${uniqueSuffix}`;
-    sectionElement.dataset.exSectionId = finalSecId;
-    sectionElement.dataset.exSectionMsgId = parentMsgId;
-    return finalSecId;
+    return `${parentMsgId}_${tag}_${globalIndex}_${uniqueSuffix}`;
 }
 
-let isUpdatingVisuals = false;
 function updateSectionVisuals() {
-    if (isUpdatingVisuals) return;
     if (!isSelectionMode) {
         document.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
         document.querySelectorAll('.section-number-badge').forEach(el => el.remove());
@@ -2141,98 +2111,46 @@ function updateSectionVisuals() {
     const itemNumberMap = getItemNumberMap(currentItems, folders); 
     const selectedIds = new Set(currentItems.map(i => i.uniqueId));
 
-    // If no selections exist, quickly remove any active badges and return
-    if (currentItems.length === 0) {
-        document.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
-        document.querySelectorAll('.section-number-badge').forEach(el => el.remove());
-        return;
-    }
+    const turns = getAssistantMessages();
 
-    // Fast-filter: identify which message IDs have selections to avoid scanning unrelated messages
-    const relevantMsgIds = new Set();
-    currentItems.forEach(item => {
-        const parts = item.uniqueId.split('_');
-        if (parts.length >= 2) {
-            relevantMsgIds.add(parts[0] + '_' + parts[1]);
-        }
-    });
+    turns.forEach(msgBlock => {
+        const msgId = getStableMessageId(msgBlock);
+        const isParentSelected = selectedIds.has(msgId);
+        const allSelectables = Array.from(msgBlock.querySelectorAll(SECTION_SELECTORS));
 
-    isUpdatingVisuals = true;
-    try {
-        const turns = getAssistantMessages();
+        allSelectables.forEach(block => {
+            const secId = getSectionId(msgId, block);
+            if (!secId) return;
 
-        turns.forEach(msgBlock => {
-            const msgId = getStableMessageId(msgBlock);
-            const isParentSelected = selectedIds.has(msgId);
-            const hasSectionSelected = relevantMsgIds.has(msgId) || currentItems.some(i => i.uniqueId.startsWith(msgId + '_'));
+            const badgeText = itemNumberMap.get(secId);
+            const isSelected = !!badgeText || isParentSelected;
 
-            // Fast skip: if neither this message nor any of its sections are selected,
-            // quickly clean up any stale active classes/badges in this turn and skip!
-            if (!isParentSelected && !hasSectionSelected) {
-                if (msgBlock.querySelector('.section-selected-active, .section-number-badge')) {
-                    msgBlock.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
-                    msgBlock.querySelectorAll('.section-number-badge').forEach(el => el.remove());
-                }
-                return;
+            if (isSelected) {
+                if (block.classList.contains('group/imagegen-image')) block.classList.add('generated-image-wrapper-active');
+                else block.classList.add('section-selected-active');
+            } else {
+                if (block.classList.contains('group/imagegen-image')) block.classList.remove('generated-image-wrapper-active');
+                else block.classList.remove('section-selected-active');
             }
 
-            const allSelectables = Array.from(msgBlock.querySelectorAll(SECTION_SELECTORS));
-
-            allSelectables.forEach(block => {
-                const secId = getSectionId(msgId, block, msgBlock);
-                if (!secId) return;
-
-                let badgeText = itemNumberMap.get(secId);
-                if (!badgeText && block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) {
-                    // Fallback check for code items stored with legacy div/pre/code-block tag prefix
-                    for (const [storedId, num] of itemNumberMap.entries()) {
-                        if (storedId.startsWith(msgId) && (storedId.includes('_div_') || storedId.includes('_pre_') || storedId.includes('_code-block_'))) {
-                            const codeTxt = (block.textContent || "").replace(/\s+/g, '').replace(/\W/g, '');
-                            if (codeTxt.length > 5 && storedId.endsWith(codeTxt.substring(0, 10))) {
-                                badgeText = num;
-                                break;
-                            }
-                        }
-                    }
+            let badge = block.querySelector(':scope > .section-number-badge');
+            if (badgeText && !isParentSelected) {
+                if (!badge) {
+                    badge = document.createElement('div');
+                    let extraCls = '';
+                    if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
+                    else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
+                    else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
+                    badge.className = 'section-number-badge' + extraCls;
+                    if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
+                    else block.insertBefore(badge, block.firstChild);
                 }
-                const isSelected = selectedIds.has(secId) || !!badgeText || isParentSelected;
-
-                if (isSelected) {
-                    if (block.classList.contains('group/imagegen-image')) block.classList.add('generated-image-wrapper-active');
-                    else block.classList.add('section-selected-active');
-                } else {
-                    if (block.classList.contains('group/imagegen-image')) block.classList.remove('generated-image-wrapper-active');
-                    else block.classList.remove('section-selected-active');
-                }
-
-                let badge = block.querySelector(':scope > .section-number-badge');
-                if (isSelected && !isParentSelected) {
-                    if (!badgeText) {
-                        badgeText = itemNumberMap.get(secId);
-                        if (!badgeText) {
-                            const idx = currentItems.findIndex(i => i.uniqueId === secId);
-                            badgeText = idx !== -1 ? `1.${idx + 1}` : '1.1';
-                        }
-                    }
-                    if (!badge) {
-                        badge = document.createElement('div');
-                        let extraCls = '';
-                        if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
-                        else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
-                        else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
-                        badge.className = 'section-number-badge' + extraCls;
-                        if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
-                        else block.insertBefore(badge, block.firstChild);
-                    }
-                    if (badge.innerText !== badgeText) badge.innerText = badgeText;
-                } else {
-                    if (badge) badge.remove();
-                }
-            });
+                if (badge.innerText !== badgeText) badge.innerText = badgeText;
+            } else {
+                if (badge) badge.remove();
+            }
         });
-    } finally {
-        isUpdatingVisuals = false;
-    }
+    });
 }
 
 function scanMessagesForCheckboxes() {
@@ -3696,7 +3614,7 @@ function findElementById(targetId) {
             const turnContainer = msg.closest('article') || msg.closest('.agent-turn') || msg;
             const selectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
             for (const sec of selectables) {
-                if (getSectionId(msgId, sec, turnContainer) === targetId) return sec;
+                if (getSectionId(msgId, sec) === targetId) return sec;
             }
         }
     }
