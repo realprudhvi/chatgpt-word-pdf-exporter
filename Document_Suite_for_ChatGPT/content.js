@@ -535,12 +535,11 @@ function cleanHtmlForPreview(rawHtml) {
 }
 
 function createSidebar() {
-    let sidebar = document.getElementById('export-sidebar');
-    
-    if (!sidebar) {
-        if (!chrome.runtime?.id) return;
-        sidebar = document.createElement('div');
-        sidebar.id = 'export-sidebar';
+    const existing = document.getElementById('export-sidebar');
+    if (existing) existing.remove();
+    if (!chrome.runtime?.id) return;
+    const sidebar = document.createElement('div');
+    sidebar.id = 'export-sidebar';
         sidebar.innerHTML = `
             <div class="list-manager-header">
                 <div class="lm-title">Active Response List</div>
@@ -669,7 +668,6 @@ function createSidebar() {
         });
 
         initDragAndDrop();
-    }
 
     const previewBtn = document.getElementById('btn-toggle-preview');
     if (globalSettings.enablePreview) {
@@ -697,10 +695,12 @@ function createSidebar() {
 
 let lastHoveredTarget = null;
 let hoverThrottle = null; 
+let isDelegatedEventsAttached = false;
 
 function initDelegatedEvents() {
-    if (document.body.dataset.delegatedEventsAttached) return;
-    document.body.dataset.delegatedEventsAttached = "true";
+    if (isDelegatedEventsAttached) return;
+    isDelegatedEventsAttached = true;
+    if (document.body) document.body.dataset.delegatedEventsAttached = "true";
 
     document.addEventListener('click', async (e) => {
         if (!isSectionSelectionEnabled || !isSelectionMode) return;
@@ -720,9 +720,13 @@ function initDelegatedEvents() {
         else target.classList.add('section-selected-active');
 
         const msgId = getStableMessageId(msgBlock);
-        await toggleSectionSelection(msgId, target);
-        
-        updateSectionVisuals(); 
+        try {
+            await toggleSectionSelection(msgId, target);
+        } catch (err) {
+            console.error("toggleSectionSelection error:", err);
+        } finally {
+            updateSectionVisuals(); 
+        }
     }, true);
 
     document.addEventListener('mouseover', (e) => {
@@ -1346,80 +1350,81 @@ function isNestedInList(node, nodeList) {
     return false;
 }
 
+let selectionLock = Promise.resolve();
+
 async function toggleSectionSelection(parentMsgId, sectionElement) {
-    const sectionId = getSectionId(parentMsgId, sectionElement);
-    if (!sectionId) return;
+    return (selectionLock = selectionLock.catch(() => {}).then(async () => {
+        const sectionId = getSectionId(parentMsgId, sectionElement);
+        if (!sectionId) return;
 
-    let currentItems = getActiveItems();
-    const activeList = lists.find(l => l.id === activeListId);
-    let targetFolderId = selectedFolderId || (activeList.folders[0] ? activeList.folders[0].id : null);
+        let currentItems = getActiveItems();
+        const activeList = lists.find(l => l.id === activeListId) || lists[0];
+        if (!activeList.folders || activeList.folders.length === 0) {
+            const defFolderId = "folder_" + Date.now();
+            activeList.folders = [{ id: defFolderId, name: "Default Folder" }];
+            expandedGroups.add(defFolderId);
+        }
+        let targetFolderId = selectedFolderId;
+        if (!targetFolderId || !activeList.folders.some(f => f.id === targetFolderId)) {
+            targetFolderId = activeList.folders[0].id;
+            selectedFolderId = targetFolderId;
+        }
 
-    const parentIndex = currentItems.findIndex(m => m.uniqueId === parentMsgId);
-    const isParentSelected = parentIndex > -1;
-    
-    const existingIndex = currentItems.findIndex(m => m.uniqueId === sectionId);
-
-    
-    if (isParentSelected) {
+        const parentIndex = currentItems.findIndex(m => m.uniqueId === parentMsgId);
+        const isParentSelected = parentIndex > -1;
         
-        
-        
-        const turnContainer = getAssistantMessageFromNode(sectionElement) || sectionElement.closest('article') || sectionElement.closest('.agent-turn');
-        if (!turnContainer) return;
-        const allSelectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
-        
-        const validSelectables = allSelectables.filter(el => 
-            !isNestedInList(el, allSelectables) && 
-            !el.classList.contains('sr-only') && 
-            el.innerText.trim() !== "ChatGPT said:"
-        );
+        const existingIndex = currentItems.findIndex(m => m.uniqueId === sectionId);
 
-        const newParts = [];
+        if (isParentSelected) {
+            const turnContainer = getAssistantMessageFromNode(sectionElement) || sectionElement.closest('article') || sectionElement.closest('.agent-turn');
+            if (!turnContainer) return;
+            const allSelectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
+            
+            const validSelectables = allSelectables.filter(el => 
+                !isNestedInList(el, allSelectables) && 
+                !el.classList.contains('sr-only') && 
+                el.innerText.trim() !== "ChatGPT said:"
+            );
 
-        
-        for (const el of validSelectables) {
-            const sid = getSectionId(parentMsgId, el);
-            if (sid === sectionId) continue; 
+            const newParts = [];
 
-            const contentData = await captureSectionContent(el);
-            if (contentData) {
-                newParts.push({ 
-                    uniqueId: sid, 
-                    previewText: contentData.preview, 
-                    html: contentData.html, 
-                    folderId: targetFolderId 
-                });
+            for (const el of validSelectables) {
+                const sid = getSectionId(parentMsgId, el);
+                if (sid === sectionId) continue; 
+
+                const contentData = await captureSectionContent(el);
+                if (contentData) {
+                    newParts.push({ 
+                        uniqueId: sid, 
+                        previewText: contentData.preview, 
+                        html: contentData.html, 
+                        folderId: targetFolderId 
+                    });
+                }
+            }
+
+            currentItems.splice(parentIndex, 1, ...newParts);
+        } 
+        else {
+            if (existingIndex > -1) {
+                currentItems.splice(existingIndex, 1);
+            } else {
+                const contentData = await captureSectionContent(sectionElement);
+                if (contentData) {
+                    currentItems.push({ 
+                        uniqueId: sectionId, 
+                        previewText: contentData.preview, 
+                        html: contentData.html,
+                        folderId: targetFolderId 
+                    });
+                }
             }
         }
 
-        
-        
-        currentItems.splice(parentIndex, 1, ...newParts);
-
-    } 
-    
-    else {
-        if (existingIndex > -1) {
-            currentItems.splice(existingIndex, 1);
-        } else {
-            const contentData = await captureSectionContent(sectionElement);
-            if (contentData) {
-                
-                
-                
-                currentItems.push({ 
-                    uniqueId: sectionId, 
-                    previewText: contentData.preview, 
-                    html: contentData.html,
-                    folderId: targetFolderId 
-                });
-            }
-        }
-    }
-
-    setActiveItems(currentItems);
-    updateQueueUI(); 
-    scanMessagesForCheckboxes(); 
+        setActiveItems(currentItems);
+        updateQueueUI(); 
+        scanMessagesForCheckboxes(); 
+    }));
 }
 
 async function captureSectionContent(element) {
@@ -1443,7 +1448,7 @@ async function captureSectionContent(element) {
             previewText = "[Image]";
         }
     }
-    else if (element.tagName.toLowerCase() === 'table' || element.classList.contains('overflow-x-auto')) {
+    else if (element.tagName.toLowerCase() === 'table' || element.classList.contains('overflow-x-auto') || element.matches?.('[class*="TableWrapper"], div[class*="table-wrapper"]')) {
         const clone = element.cloneNode(true);
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
@@ -1557,9 +1562,12 @@ function clearAllFromMessage(msgId) {
 }
 
 function addCustomStyles() {
-    if (document.getElementById('export-chat-styles')) return;
-    const style = document.createElement('style');
-    style.id = 'export-chat-styles';
+    let style = document.getElementById('export-chat-styles');
+    if (!style) {
+        style = document.createElement('style');
+        style.id = 'export-chat-styles';
+        (document.head || document.documentElement).appendChild(style);
+    }
     style.textContent = `
         main#main { transition: padding-right 0.6s cubic-bezier(0.25, 0.8, 0.25, 1); }
         body.selection-active main#main { padding-right: 240px !important; }
@@ -1714,11 +1722,6 @@ function addCustomStyles() {
         :root.dark body.selection-active [data-message-author-role="assistant"]:hover,
         :root.dark body.selection-active article[data-testid^="conversation-turn-"]:hover { background-color: rgba(255,255,255,0.05); }
 
-        /* Left gutter for markdown container during selection mode so badges are never clipped */
-        body.selection-active .markdown,
-        body.selection-active [class*="MarkdownRoot"] {
-            padding-left: 38px !important;
-        }
 
         body.selection-active .section-hover-active { 
             position: relative !important; 
@@ -1751,13 +1754,16 @@ function addCustomStyles() {
             margin-left: 0 !important; 
         }
 
-        /* High-visibility active and hover outlines for code blocks & writing blocks */
+        /* High-visibility active and hover outlines for code blocks, tables & writing blocks */
         body.selection-active [class*="CodeSurface"].section-selected-active,
         body.selection-active [data-markdown-copy="code-block"].section-selected-active,
         body.selection-active [class*="CodeBlock-"].section-selected-active,
         body.selection-active pre.section-selected-active,
         body.selection-active [data-testid="chatgpt-writing-block"].section-selected-active,
-        body.selection-active .group\/writing-block-surface.section-selected-active {
+        body.selection-active [class*="writing-block-surface"].section-selected-active,
+        body.selection-active [class*="TableWrapper"].section-selected-active,
+        body.selection-active div[class*="table-wrapper"].section-selected-active {
+            position: relative !important;
             outline: 2.5px dashed var(--ex-active-border) !important;
             outline-offset: -2px !important;
             box-shadow: 0 0 0 1px var(--ex-active-border) !important;
@@ -1768,20 +1774,22 @@ function addCustomStyles() {
         body.selection-active [class*="CodeBlock-"].section-hover-active,
         body.selection-active pre.section-hover-active,
         body.selection-active [data-testid="chatgpt-writing-block"].section-hover-active,
-        body.selection-active .group\/writing-block-surface.section-hover-active {
+        body.selection-active [class*="writing-block-surface"].section-hover-active,
+        body.selection-active [class*="TableWrapper"].section-hover-active,
+        body.selection-active div[class*="table-wrapper"].section-hover-active {
             outline: 2px solid var(--ex-section-border) !important;
             outline-offset: -1px !important;
         }
 
         /* High-visibility active and hover styling for text elements */
-        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6).section-hover-active { 
+        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6, [class*="TableWrapper"], div[class*="table-wrapper"]).section-hover-active { 
             position: relative !important; 
             box-sizing: border-box !important; 
             background-color: var(--ex-section-hover) !important;
             box-shadow: inset 2px 0 0 var(--ex-section-border) !important;
         }
 
-        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6).section-selected-active { 
+        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6, [class*="TableWrapper"], div[class*="table-wrapper"]).section-selected-active { 
             position: relative !important; 
             box-sizing: border-box !important; 
             background-color: var(--ex-section-hover) !important;
@@ -1837,7 +1845,7 @@ function addCustomStyles() {
 
         body.selection-active .writing-block-badge,
         body.selection-active [data-testid="chatgpt-writing-block"] > .section-number-badge,
-        body.selection-active .group\/writing-block-surface > .section-number-badge {
+        body.selection-active [class*="writing-block-surface"] > .section-number-badge {
             top: 10px !important;
             left: 14px !important;
             transform: none !important;
@@ -2052,10 +2060,22 @@ function addCustomStyles() {
         .settings-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; font-weight: 500; color: var(--ex-text-color); }
         .settings-hint { font-size: 11px; opacity: 0.7; margin-top: 4px; line-height: 1.3; }
     `;
-    document.head.appendChild(style);
+    if (!style.parentElement) {
+        (document.head || document.documentElement).appendChild(style);
+    }
 }
 
 function getSectionId(parentMsgId, sectionElement) {
+    if (!sectionElement) return null;
+
+    const cachedId = sectionElement.dataset?.exSectionId || 
+                     sectionElement.closest?.('[data-ex-section-id]')?.dataset?.exSectionId || 
+                     sectionElement.querySelector?.('[data-ex-section-id]')?.dataset?.exSectionId;
+    if (cachedId && cachedId.startsWith(parentMsgId + '_')) {
+        sectionElement.dataset.exSectionId = cachedId;
+        return cachedId;
+    }
+
     const turnContainer = getAssistantMessageFromNode(sectionElement) || 
                           sectionElement.closest('article') || 
                           sectionElement.closest('.agent-turn');
@@ -2076,25 +2096,29 @@ function getSectionId(parentMsgId, sectionElement) {
 
     let uniqueSuffix = "";
     let globalIndex = -1;
+    let canonicalElement = sectionElement;
 
     if (tag === 'gen-img') {
         const allGen = Array.from(turnContainer.querySelectorAll('.group\\/imagegen-image'));
-        globalIndex = allGen.indexOf(sectionElement);
+        globalIndex = allGen.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
+        if (globalIndex !== -1) canonicalElement = allGen[globalIndex];
         uniqueSuffix = `gen_${globalIndex}`;
     } 
     else if (tag === 'writing-block') {
         const selector = '[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]';
         const allWb = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
-        globalIndex = allWb.indexOf(sectionElement);
-        const titleEl = sectionElement.querySelector('textarea, [name="subject"], [class*="title"], header div');
-        const text = (sectionElement.getAttribute('data-markdown-copy-text') || titleEl?.value || titleEl?.textContent || sectionElement.textContent || "").trim();
+        globalIndex = allWb.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
+        if (globalIndex !== -1) canonicalElement = allWb[globalIndex];
+        const titleEl = canonicalElement.querySelector('textarea, [name="subject"], [class*="title"], header div');
+        const text = (canonicalElement.getAttribute('data-markdown-copy-text') || titleEl?.value || titleEl?.textContent || canonicalElement.textContent || "").trim();
         uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
     }
     else if (tag === 'code-block') {
         const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre';
         const allCode = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
-        globalIndex = allCode.indexOf(sectionElement);
-        const clone = sectionElement.cloneNode(true);
+        globalIndex = allCode.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
+        if (globalIndex !== -1) canonicalElement = allCode[globalIndex];
+        const clone = canonicalElement.cloneNode(true);
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
         uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
@@ -2102,8 +2126,9 @@ function getSectionId(parentMsgId, sectionElement) {
     else if (tag === 'table') {
         const selector = 'table, [class*="TableWrapper"], div[class*="table-wrapper"]';
         const allTables = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
-        globalIndex = allTables.indexOf(sectionElement);
-        const clone = sectionElement.cloneNode(true);
+        globalIndex = allTables.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
+        if (globalIndex !== -1) canonicalElement = allTables[globalIndex];
+        const clone = canonicalElement.cloneNode(true);
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
         uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
@@ -2113,10 +2138,11 @@ function getSectionId(parentMsgId, sectionElement) {
         if(tag === 'katex') selector = '.katex-display, .math-display';
         
         const allOfTag = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
-        globalIndex = allOfTag.indexOf(sectionElement);
+        globalIndex = allOfTag.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
+        if (globalIndex !== -1) canonicalElement = allOfTag[globalIndex];
         
         if (tag === 'img') {
-            const src = sectionElement.getAttribute('src') || "";            
+            const src = canonicalElement.getAttribute('src') || "";            
             let hash = 0;
             for (let i = 0; i < src.length; i++) {
                 hash = ((hash << 5) - hash) + src.charCodeAt(i);
@@ -2124,7 +2150,7 @@ function getSectionId(parentMsgId, sectionElement) {
             }
             uniqueSuffix = "img_" + Math.abs(hash);
         } else {
-            const clone = sectionElement.cloneNode(true);
+            const clone = canonicalElement.cloneNode(true);
             clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
             cleanSourceCitations(clone);
             uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
@@ -2133,7 +2159,12 @@ function getSectionId(parentMsgId, sectionElement) {
 
     if (globalIndex === -1) return null;
     
-    return `${parentMsgId}_${tag}_${globalIndex}_${uniqueSuffix}`;
+    const finalId = `${parentMsgId}_${tag}_${globalIndex}_${uniqueSuffix}`;
+    sectionElement.dataset.exSectionId = finalId;
+    if (canonicalElement && canonicalElement !== sectionElement && canonicalElement.dataset) {
+        canonicalElement.dataset.exSectionId = finalId;
+    }
+    return finalId;
 }
 
 function updateSectionVisuals() {
@@ -2143,7 +2174,7 @@ function updateSectionVisuals() {
         return;
     }
 
-    const activeList = lists.find(l => l.id === activeListId);
+    const activeList = lists.find(l => l.id === activeListId) || lists[0];
     if (!activeList) return;
 
     const currentItems = activeList.items;
@@ -2275,7 +2306,8 @@ function createCheckboxForMsg(msg) {
 }
 
 function addGlobalButtons() {
-    if (document.getElementById('global-export-bar')) return;
+    const existing = document.getElementById('global-export-bar');
+    if (existing) existing.remove();
 
     const globalContainer = document.createElement("div");
     globalContainer.id = 'global-export-bar';
@@ -3596,6 +3628,10 @@ async function initApp() {
     isAppInitialized = true;
     console.log("Chat Export Optimized: Event-Driven Mode.");
 }
+
+// Immediately inject styles and attach delegated event listeners so user interactions are never dropped
+addCustomStyles();
+initDelegatedEvents();
 
 initApp();
 
