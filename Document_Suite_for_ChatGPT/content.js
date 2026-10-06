@@ -288,7 +288,8 @@ function isElementActive(el) {
     if (!el) return false;
     if (el.closest('[data-app-shell-active-page="false"]')) return false;
     if (el.closest('[aria-hidden="true"]')) return false;
-    if (el.closest('[hidden]')) return false;
+    if (el.parentElement?.closest('[hidden]')) return false;
+    if (el.hasAttribute('hidden') && !el.hasAttribute('data-chatgpt-agent-turn-start')) return false;
     return true;
 }
 
@@ -465,7 +466,7 @@ function getStableMessageId(msgElement) {
         return msgElement.dataset.exStableId;
     }
 
-    const contentNode = msgElement.querySelector('.markdown') || msgElement;
+    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
     const clone = contentNode.cloneNode(true);
     
     clone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
@@ -1750,40 +1751,43 @@ function addCustomStyles() {
             margin-left: 0 !important; 
         }
 
-        /* Preserve roundness on code blocks and writing blocks: retain overflow clipping & curved borders */
-        body.selection-active [class*="CodeSurface"].section-hover-active,
+        /* High-visibility active and hover outlines for code blocks & writing blocks */
         body.selection-active [class*="CodeSurface"].section-selected-active,
-        body.selection-active [data-markdown-copy="code-block"].section-hover-active,
         body.selection-active [data-markdown-copy="code-block"].section-selected-active,
-        body.selection-active [class*="CodeBlock-"].section-hover-active,
         body.selection-active [class*="CodeBlock-"].section-selected-active,
-        body.selection-active [data-testid="chatgpt-writing-block"].section-hover-active,
+        body.selection-active pre.section-selected-active,
         body.selection-active [data-testid="chatgpt-writing-block"].section-selected-active,
-        body.selection-active .group\/writing-block-surface.section-hover-active,
         body.selection-active .group\/writing-block-surface.section-selected-active {
-            overflow: hidden !important;
-            border-radius: inherit !important;
+            outline: 2.5px dashed var(--ex-active-border) !important;
+            outline-offset: -2px !important;
+            box-shadow: 0 0 0 1px var(--ex-active-border) !important;
         }
 
-        body.selection-active .section-hover-active::before { 
-            content: ""; 
-            position: absolute; 
-            top: 0; left: 0; right: 0; bottom: 0; 
-            background-color: var(--ex-section-hover); 
-            box-shadow: inset 2px 0 0 var(--ex-section-border); 
-            pointer-events: none; 
-            z-index: 5; 
-            border-radius: inherit !important; 
+        body.selection-active [class*="CodeSurface"].section-hover-active,
+        body.selection-active [data-markdown-copy="code-block"].section-hover-active,
+        body.selection-active [class*="CodeBlock-"].section-hover-active,
+        body.selection-active pre.section-hover-active,
+        body.selection-active [data-testid="chatgpt-writing-block"].section-hover-active,
+        body.selection-active .group\/writing-block-surface.section-hover-active {
+            outline: 2px solid var(--ex-section-border) !important;
+            outline-offset: -1px !important;
         }
 
-        body.selection-active .section-selected-active::after { 
-            content: ""; 
-            position: absolute; 
-            top: 0; left: 0; right: 0; bottom: 0; 
-            border: 2px dashed var(--ex-active-border); 
-            border-radius: inherit !important; 
-            pointer-events: none; 
-            z-index: 10; 
+        /* High-visibility active and hover styling for text elements */
+        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6).section-hover-active { 
+            position: relative !important; 
+            box-sizing: border-box !important; 
+            background-color: var(--ex-section-hover) !important;
+            box-shadow: inset 2px 0 0 var(--ex-section-border) !important;
+        }
+
+        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6).section-selected-active { 
+            position: relative !important; 
+            box-sizing: border-box !important; 
+            background-color: var(--ex-section-hover) !important;
+            box-shadow: inset 3px 0 0 var(--ex-active-border) !important;
+            outline: 2px dashed var(--ex-active-border) !important;
+            outline-offset: 2px !important;
         }
 
         body.selection-active .generated-image-wrapper-active { 
@@ -1818,7 +1822,7 @@ function addCustomStyles() {
             font-weight: 700 !important; 
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important; 
             box-shadow: 0 2px 6px rgba(0,0,0,0.3) !important; 
-            z-index: 25 !important; 
+            z-index: 1000 !important; 
             pointer-events: none !important; 
             white-space: nowrap !important; 
             line-height: 1 !important; 
@@ -1840,16 +1844,31 @@ function addCustomStyles() {
             z-index: 99999 !important; 
         }
 
-        /* Code block badge: neatly placed in header bar next to Copy button */
+        /* Code block badge: neatly placed in header bar next to action buttons */
         body.selection-active .code-block-badge,
         body.selection-active [class*="CodeSurface"] > .section-number-badge,
         body.selection-active [data-markdown-copy="code-block"] > .section-number-badge,
-        body.selection-active [class*="CodeBlock-"] > .section-number-badge {
-            top: 10px !important;
-            right: 56px !important;
+        body.selection-active [class*="CodeBlock-"] > .section-number-badge,
+        body.selection-active pre > .section-number-badge {
+            top: 9px !important;
+            right: 86px !important;
             left: auto !important;
             transform: none !important;
-            z-index: 25 !important;
+            z-index: 1000 !important;
+            background: var(--ex-handle-bg, #ffffff) !important;
+            color: var(--ex-handle-text, #111827) !important;
+            border: 1.5px solid var(--ex-border-color, #444) !important;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.5) !important;
+        }
+
+        /* Table badge: placed inside top-left corner so overflow-x doesn't clip */
+        body.selection-active table > .section-number-badge,
+        body.selection-active [class*="TableWrapper"] > .section-number-badge,
+        body.selection-active div[class*="table-wrapper"] > .section-number-badge {
+            top: 8px !important;
+            left: 8px !important;
+            transform: none !important;
+            z-index: 1000 !important;
         }
 
         .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
@@ -2044,12 +2063,16 @@ function getSectionId(parentMsgId, sectionElement) {
 
     let tag = sectionElement.tagName.toLowerCase();
     
-    if (sectionElement.classList.contains('katex-display')) tag = 'katex';
-    if (sectionElement.tagName.toLowerCase() === 'table') tag = 'table';
+    if (sectionElement.classList.contains('katex-display') || sectionElement.classList.contains('math-display')) tag = 'katex';
+    const isTable = sectionElement.tagName.toLowerCase() === 'table' || sectionElement.matches?.('[class*="TableWrapper"], div[class*="table-wrapper"]');
+    if (isTable) tag = 'table';
     if (sectionElement.classList.contains('group/imagegen-image')) tag = "gen-img";
 
     const isWritingBlock = sectionElement.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]');
     if (isWritingBlock) tag = 'writing-block';
+
+    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre');
+    if (isCodeBlock) tag = 'code-block';
 
     let uniqueSuffix = "";
     let globalIndex = -1;
@@ -2061,18 +2084,35 @@ function getSectionId(parentMsgId, sectionElement) {
     } 
     else if (tag === 'writing-block') {
         const selector = '[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]';
-        const allWb = Array.from(turnContainer.querySelectorAll(selector));
+        const allWb = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
         globalIndex = allWb.indexOf(sectionElement);
         const titleEl = sectionElement.querySelector('textarea, [name="subject"], [class*="title"], header div');
         const text = (sectionElement.getAttribute('data-markdown-copy-text') || titleEl?.value || titleEl?.textContent || sectionElement.textContent || "").trim();
         uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
     }
+    else if (tag === 'code-block') {
+        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre';
+        const allCode = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
+        globalIndex = allCode.indexOf(sectionElement);
+        const clone = sectionElement.cloneNode(true);
+        clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
+        cleanSourceCitations(clone);
+        uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
+    }
+    else if (tag === 'table') {
+        const selector = 'table, [class*="TableWrapper"], div[class*="table-wrapper"]';
+        const allTables = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
+        globalIndex = allTables.indexOf(sectionElement);
+        const clone = sectionElement.cloneNode(true);
+        clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
+        cleanSourceCitations(clone);
+        uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
+    }
     else {
         let selector = tag;
-        if(tag === 'katex') selector = '.katex-display';
-        if(tag === 'table') selector = 'table';
+        if(tag === 'katex') selector = '.katex-display, .math-display';
         
-        const allOfTag = Array.from(turnContainer.querySelectorAll(selector));
+        const allOfTag = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
         globalIndex = allOfTag.indexOf(sectionElement);
         
         if (tag === 'img') {
@@ -2117,8 +2157,13 @@ function updateSectionVisuals() {
         const msgId = getStableMessageId(msgBlock);
         const isParentSelected = selectedIds.has(msgId);
         const allSelectables = Array.from(msgBlock.querySelectorAll(SECTION_SELECTORS));
+        const validSelectables = allSelectables.filter(el => 
+            !isNestedInList(el, allSelectables) && 
+            !el.classList.contains('sr-only') && 
+            el.innerText.trim() !== "ChatGPT said:"
+        );
 
-        allSelectables.forEach(block => {
+        validSelectables.forEach(block => {
             const secId = getSectionId(msgId, block);
             if (!secId) return;
 
@@ -2142,8 +2187,11 @@ function updateSectionVisuals() {
                     else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
                     else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
                     badge.className = 'section-number-badge' + extraCls;
-                    if (block.classList.contains('group/imagegen-image')) block.appendChild(badge);
-                    else block.insertBefore(badge, block.firstChild);
+                    if (block.classList.contains('group/imagegen-image') || extraCls.includes('code-block-badge') || extraCls.includes('writing-block-badge')) {
+                        block.appendChild(badge);
+                    } else {
+                        block.insertBefore(badge, block.firstChild);
+                    }
                 }
                 if (badge.innerText !== badgeText) badge.innerText = badgeText;
             } else {
@@ -3608,7 +3656,7 @@ function findElementById(targetId) {
     for (const msg of messages) {
         const msgId = getStableMessageId(msg);
         
-        if (msgId === targetId) return msg.querySelector('.markdown') || msg;
+        if (msgId === targetId) return msg.querySelector('.markdown, [class*="MarkdownRoot"]') || msg;
         
         if (targetId.startsWith(msgId + '_')) {
             const turnContainer = msg.closest('article') || msg.closest('.agent-turn') || msg;
