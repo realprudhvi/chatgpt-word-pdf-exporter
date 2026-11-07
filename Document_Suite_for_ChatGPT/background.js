@@ -2,10 +2,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     if (request.action === "export") {
         
         if (sender.tab && sender.tab.id) {
-            chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "processing" });
+            chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "processing" }).catch(() => {});
         }
 
-        const REMOTE_URL = "https://realprudhvi-chatgpt-exporter-server.hf.space/export";
+        const REMOTE_URL = "https://realprudhvi-private-exporter-server.hf.space/export";
+        const PUBLIC_URL = "https://realprudhvi-chatgpt-exporter-server.hf.space/export";
         const LOCAL_URL = "http://127.0.0.1:5000/export";
         const HF_TOKEN = ""; 
 
@@ -46,11 +47,27 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 payload.format = 'pdf';
             }
 
-            const response = await fetch(serverUrl, {
-                method: 'POST',
-                headers: headers,
-                body: JSON.stringify(payload)
-            });
+            let response;
+            try {
+                response = await fetch(serverUrl, {
+                    method: 'POST',
+                    headers: headers,
+                    body: JSON.stringify(payload)
+                });
+            } catch (netErr) {
+                // If primary server failed and was used, attempt fallback to PUBLIC_URL
+                if (serverUrl === REMOTE_URL) {
+                    console.warn("Primary server fetch failed, attempting fallback to public server:", netErr);
+                    serverUrl = PUBLIC_URL;
+                    response = await fetch(serverUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                } else {
+                    throw netErr;
+                }
+            }
 
             if (!response.ok) {
                 const errDetail = await response.text().catch(() => "");
@@ -58,45 +75,65 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
             const originalBlob = await response.blob();
 
-            const reader = new FileReader();
             const isDocx = (request.format !== 'pdf');
-            let finalBlob = isDocx
+            const finalBlob = isDocx
                 ? new Blob([originalBlob], {type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'})
                 : new Blob([originalBlob], {type: 'application/pdf'});
 
-            reader.readAsDataURL(finalBlob);
-            reader.onloadend = function() {
-                const base64data = reader.result;
-                const now = new Date();
-                const timeStr = now.toISOString().slice(0,19).replace(/:/g,"-").replace("T", "_");
-                const ext = isDocx ? 'docx' : 'pdf';
-                let finalFilename = `ChatGPT_Exporter_${timeStr}.${ext}`;
-                if (request.filename) {
-                    const safeName = request.filename.replace(/[^a-z0-9_\-\s]/gi, '_').trim();
-                    if (safeName) {
-                        finalFilename = `${safeName}.${ext}`;
-                    }
-                }
+            // Properly await FileReader inside Promise to prevent service worker premature termination
+            const base64data = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onloadend = () => resolve(reader.result);
+                reader.onerror = () => reject(new Error("Failed to read converted file as Data URL"));
+                reader.readAsDataURL(finalBlob);
+            });
 
+            const now = new Date();
+            const timeStr = now.toISOString().slice(0,19).replace(/:/g,"-").replace("T", "_");
+            const ext = isDocx ? 'docx' : 'pdf';
+            let finalFilename = `ChatGPT_Exporter_${timeStr}.${ext}`;
+            if (request.filename) {
+                const safeName = request.filename.replace(/[^a-z0-9_\-\s]/gi, '_').trim();
+                if (safeName) {
+                    finalFilename = `${safeName}.${ext}`;
+                }
+            }
+
+            // Await downloads API with explicit runtime.lastError checking
+            await new Promise((resolve, reject) => {
                 chrome.downloads.download({
                     url: base64data,
                     filename: finalFilename,
                     saveAs: true,
                     conflictAction: 'overwrite'
-                }, () => {
-                    if (sender.tab && sender.tab.id) {
-                        chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "success" });
+                }, (downloadId) => {
+                    if (chrome.runtime.lastError) {
+                        return reject(new Error(chrome.runtime.lastError.message));
                     }
+                    if (downloadId === undefined) {
+                        return reject(new Error("Download failed to initiate"));
+                    }
+                    resolve(downloadId);
                 });
-            };
+            });
+
+            if (sender.tab && sender.tab.id) {
+                chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "success" }).catch(() => {});
+            }
         }
 
-        executeExport().catch(error => {
-            console.error("Export failed:", error);
-            if (sender.tab && sender.tab.id) {
-                chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "error", message: error.message });
-            }
-        });
+        executeExport()
+            .then(() => {
+                sendResponse({ success: true });
+            })
+            .catch(error => {
+                console.error("Export failed:", error);
+                if (sender.tab && sender.tab.id) {
+                    chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "error", message: error.message }).catch(() => {});
+                }
+                sendResponse({ success: false, error: error.message });
+            });
+
+        return true; // Keep message channel open for async sendResponse
     }
-    return true; 
 });

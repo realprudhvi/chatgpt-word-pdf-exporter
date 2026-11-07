@@ -296,20 +296,15 @@ function isElementActive(el) {
 function getAssistantMessages() {
     const root = getActiveConversationRoot();
 
-    // 1. Direct match on assistant role attribute on any tag
-    let msgs = Array.from(root.querySelectorAll('[data-message-author-role="assistant"]')).filter(isElementActive);
-    if (msgs.length > 0) return msgs;
+    // 1. Modern ChatGPT role headers (data-conversation-role="assistant")
+    const roleHeaders = Array.from(root.querySelectorAll('[data-conversation-role="assistant"]')).filter(isElementActive);
+    if (roleHeaders.length > 0) {
+        return roleHeaders.map(h => {
+            return h.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') || h.parentElement?.parentElement || h;
+        });
+    }
 
-    // 2. Fallback for newer ChatGPT layouts where role attribute may be on article/turn container
-    const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"]')).filter(isElementActive);
-    const assistantTurns = turns.filter(turn => {
-        return !turn.querySelector('[data-message-author-role="user"]') && 
-               !turn.querySelector('[data-user-message-bubble]') &&
-               (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-message-id]'));
-    });
-    if (assistantTurns.length > 0) return assistantTurns;
-
-    // 3. Modern ChatGPT turns (data-chatgpt-agent-turn-start)
+    // 2. Modern ChatGPT agent turn starts (data-chatgpt-agent-turn-start)
     const agentTurnStarts = Array.from(root.querySelectorAll('[data-chatgpt-agent-turn-start]')).filter(isElementActive);
     if (agentTurnStarts.length > 0) {
         return agentTurnStarts.map(span => {
@@ -317,9 +312,27 @@ function getAssistantMessages() {
         });
     }
 
-    // 4. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
+    // 3. Direct match on assistant role attribute on any tag (legacy)
+    let msgs = Array.from(root.querySelectorAll('[data-message-author-role="assistant"]')).filter(isElementActive);
+    if (msgs.length > 0) return msgs;
+
+    // 4. Fallback for turn containers (article, [data-testid^="conversation-turn-"], [data-turn-key])
+    const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"], [data-turn-key]')).filter(isElementActive);
+    const assistantTurns = turns.map(turn => {
+        if (turn.querySelector('[data-conversation-role="user"]') || turn.querySelector('[data-user-message-bubble]')) {
+            const asstBlock = turn.querySelector('[data-conversation-role="assistant"], [data-chatgpt-agent-turn-start], [class*="MarkdownRoot"], .markdown');
+            if (asstBlock) {
+                return asstBlock.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') || asstBlock.parentElement || asstBlock;
+            }
+            return null;
+        }
+        return (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-message-id]')) ? turn : null;
+    }).filter(Boolean);
+    if (assistantTurns.length > 0) return assistantTurns;
+
+    // 5. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
     const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"]')).filter(isElementActive);
-    const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-user-message-bubble]'));
+    const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-conversation-role="user"]') && !m.closest('[data-user-message-bubble]') && !m.closest('[class*="user-message"]'));
     if (filtered.length > 0) return filtered;
 
     return [];
@@ -327,11 +340,15 @@ function getAssistantMessages() {
 
 function getUserMessages() {
     const root = getActiveConversationRoot();
-    let bubbles = Array.from(root.querySelectorAll('[data-user-message-bubble="true"]')).filter(isElementActive);
+    let bubbles = Array.from(root.querySelectorAll('[data-user-message-bubble]')).filter(isElementActive);
     if (bubbles.length > 0) return bubbles;
+    let roles = Array.from(root.querySelectorAll('[data-conversation-role="user"]')).filter(isElementActive);
+    if (roles.length > 0) {
+        return roles.map(h => h.closest('[class*="group/user-message"]') || h.closest('[class*="block-"]') || h.parentElement || h);
+    }
     let msgs = Array.from(root.querySelectorAll('[data-message-author-role="user"]')).filter(isElementActive);
     if (msgs.length > 0) return msgs;
-    return Array.from(root.querySelectorAll('.user-message')).filter(isElementActive);
+    return Array.from(root.querySelectorAll('.user-message, [class*="user-message"]')).filter(isElementActive);
 }
 
 function escapeHtml(str) {
@@ -341,13 +358,15 @@ function escapeHtml(str) {
 
 function getAssistantMessageFromNode(target) {
     if (!target) return null;
-    if (target.closest?.('[data-message-author-role="user"], [data-user-message-bubble="true"], [class*="user-message"]')) {
+    if (target.closest?.('[data-message-author-role="user"], [data-conversation-role="user"], [data-user-message-bubble], [class*="user-message"]')) {
         return null;
     }
     return target.closest('[data-message-author-role="assistant"]') || 
+           target.closest('[data-conversation-role="assistant"]') ||
            target.closest('article[data-testid^="conversation-turn-"]') || 
            target.closest('.agent-turn') ||
            target.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') ||
+           target.closest('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]') ||
            target.closest('.markdown, [class*="MarkdownRoot"]');
 }
 
@@ -358,9 +377,11 @@ function findMessageToolbar(msgBlock) {
         if (!el) return false;
         return !!(
             el.closest?.('[data-message-author-role="user"]') ||
-            el.closest?.('[data-user-message-bubble="true"]') ||
+            el.closest?.('[data-conversation-role="user"]') ||
+            el.closest?.('[data-user-message-bubble]') ||
             el.closest?.('[class*="user-message"]') ||
-            el.closest?.('[class*="group/user-message"]')
+            el.closest?.('[class*="group/user-message"]') ||
+            el.querySelector?.('button[aria-label="Copy message"]')
         );
     };
 
@@ -375,7 +396,7 @@ function findMessageToolbar(msgBlock) {
     };
 
     // 1. Direct search within the message block
-    const directToolbars = msgBlock.querySelectorAll('[data-testid="conversation-turn-actions"], .turn-action-controls, div[class*="turn-action-controls"]');
+    const directToolbars = msgBlock.querySelectorAll('[data-testid="conversation-turn-actions"], .turn-action-controls, div[class*="turn-action-controls"], div[class*="actionRow"]');
     for (const tb of directToolbars) {
         if (!isUserContainer(tb) && !isContentContainer(tb)) return tb;
     }
@@ -383,7 +404,7 @@ function findMessageToolbar(msgBlock) {
     // 2. Walk up ancestor tree to find the assistant turn container and its toolbar
     let curr = msgBlock;
     for (let level = 0; level < 8 && curr && curr !== document.body; level++) {
-        const turnToolbars = curr.querySelectorAll('.turn-action-controls, [data-testid="conversation-turn-actions"], div[class*="turn-action-controls"]');
+        const turnToolbars = curr.querySelectorAll('.turn-action-controls, [data-testid="conversation-turn-actions"], div[class*="turn-action-controls"], div[class*="actionRow"]');
         for (const tb of turnToolbars) {
             if (!isUserContainer(tb) && !isContentContainer(tb)) {
                 const btns = tb.querySelectorAll('button');
@@ -401,7 +422,7 @@ function findMessageToolbar(msgBlock) {
         for (const btn of copyBtns) {
             if (!isUserContainer(btn) && !isContentContainer(btn)) {
                 let bar = btn.parentElement;
-                while (bar && bar !== curr && !bar.classList.contains('flex') && !bar.className.includes('turn-action-controls')) {
+                while (bar && bar !== curr && !bar.classList.contains('flex') && !bar.className.includes('turn-action-controls') && !bar.className.includes('actionRow')) {
                     bar = bar.parentElement;
                 }
                 return bar || btn.parentElement;
@@ -411,12 +432,13 @@ function findMessageToolbar(msgBlock) {
         curr = curr.parentElement;
     }
 
-    // 3. Fallback: closest turn article
-    const turn = msgBlock.closest('article') || 
+    // 3. Fallback: closest turn container or article
+    const turn = msgBlock.closest('[data-turn-key]') ||
+                 msgBlock.closest('article') || 
                  msgBlock.closest('[data-testid^="conversation-turn-"]') || 
                  msgBlock.closest('.agent-turn');
     if (turn && !isUserContainer(turn)) {
-        const tb = turn.querySelector('.turn-action-controls, [data-testid="conversation-turn-actions"]');
+        const tb = turn.querySelector('.turn-action-controls:not([class*="user"]), [data-testid="conversation-turn-actions"], div[class*="actionRow"]');
         if (tb && !isUserContainer(tb) && !isContentContainer(tb)) return tb;
     }
 
@@ -495,7 +517,7 @@ function getStableMessageId(msgElement) {
     msgElement.dataset.exStableId = finalId;
     return finalId;
 }
-const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4, h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="TableWrapper"], div[class*="table-wrapper"]';
+const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4:not([data-conversation-role]):not(.sr-only), h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], [class*="TableWrapper"], div[class*="table-wrapper"], div[class*="Box-"]:has(> svg)';
 
 function cleanHtmlForPreview(rawHtml) {
     const tempDiv = document.createElement('div');
@@ -1035,7 +1057,7 @@ function updateQueueUI() {
                 <div class="q-group-header" title="Click to select, Dbl-Click to toggle">
                     <div class="handle">${folderIndex + 1}</div>
                     <div class="group-info">
-                        <div class="group-name-wrapper" onmousedown="event.stopPropagation()">
+                        <div class="group-name-wrapper">
                             <input type="text" class="group-name-input" value="${escapeHtml(folder.name)}" readonly spellcheck="false">
                         </div>
                         <span class="group-subtitle">${folderItems.length} items</span>
@@ -1051,6 +1073,7 @@ function updateQueueUI() {
             `;
 
             row.querySelector('.q-group-header').addEventListener('click', () => { selectedFolderId = folder.id; updateQueueUI(); });
+            row.querySelector('.group-name-wrapper')?.addEventListener('mousedown', (e) => e.stopPropagation());
             
             const dlFolderBtn = row.querySelector('.dl-folder-btn');
             if (dlFolderBtn) {
@@ -1716,11 +1739,20 @@ function addCustomStyles() {
         .msg-checkbox.selected-number { display: none; }
         
         body.selection-active [data-message-author-role="assistant"],
-        body.selection-active article[data-testid^="conversation-turn-"] { cursor: pointer; transition: background 0.2s; border-radius: 8px; padding: 4px; }
+        body.selection-active [data-conversation-role="assistant"],
+        body.selection-active article[data-testid^="conversation-turn-"],
+        body.selection-active [data-turn-key] [class*="block-"]:has([data-chatgpt-agent-turn-start]),
+        body.selection-active div:has(> [data-chatgpt-agent-turn-start]) { cursor: pointer; transition: background 0.2s; border-radius: 8px; padding: 4px; }
         body.selection-active [data-message-author-role="assistant"]:hover,
-        body.selection-active article[data-testid^="conversation-turn-"]:hover { background-color: rgba(0,0,0,0.04); }
+        body.selection-active [data-conversation-role="assistant"]:hover,
+        body.selection-active article[data-testid^="conversation-turn-"]:hover,
+        body.selection-active [data-turn-key] [class*="block-"]:has([data-chatgpt-agent-turn-start]):hover,
+        body.selection-active div:has(> [data-chatgpt-agent-turn-start]):hover { background-color: rgba(0,0,0,0.04); }
         :root.dark body.selection-active [data-message-author-role="assistant"]:hover,
-        :root.dark body.selection-active article[data-testid^="conversation-turn-"]:hover { background-color: rgba(255,255,255,0.05); }
+        :root.dark body.selection-active [data-conversation-role="assistant"]:hover,
+        :root.dark body.selection-active article[data-testid^="conversation-turn-"]:hover,
+        :root.dark body.selection-active [data-turn-key] [class*="block-"]:has([data-chatgpt-agent-turn-start]):hover,
+        :root.dark body.selection-active div:has(> [data-chatgpt-agent-turn-start]):hover { background-color: rgba(255,255,255,0.05); }
 
 
         body.selection-active .section-hover-active { 
@@ -2091,7 +2123,7 @@ function getSectionId(parentMsgId, sectionElement) {
     const isWritingBlock = sectionElement.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]');
     if (isWritingBlock) tag = 'writing-block';
 
-    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre');
+    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], pre');
     if (isCodeBlock) tag = 'code-block';
 
     let uniqueSuffix = "";
@@ -2114,7 +2146,7 @@ function getSectionId(parentMsgId, sectionElement) {
         uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
     }
     else if (tag === 'code-block') {
-        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre';
+        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], pre';
         const allCode = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
         globalIndex = allCode.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
         if (globalIndex !== -1) canonicalElement = allCode[globalIndex];
@@ -2793,20 +2825,22 @@ function openPreviewInNewTab() {
 }
 
 async function urlToBase64(url) {
+    if (!url) return null;
+    if (url.startsWith('data:')) return url;
     try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3000);
+        const timeoutId = setTimeout(() => controller.abort(), 2500);
         const response = await fetch(url, { signal: controller.signal });
         clearTimeout(timeoutId);
+        if (!response.ok) return null;
         const blob = await response.blob();
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
             const reader = new FileReader();
             reader.onloadend = () => resolve(reader.result);
-            reader.onerror = reject;
+            reader.onerror = () => resolve(null);
             reader.readAsDataURL(blob);
         });
     } catch (e) {
-        console.warn("Failed to convert image via fetch:", e);
         return null;
     }
 }
@@ -2815,9 +2849,13 @@ async function exportFullChat(format) {
     if(isExportInProgress) return;
     
     const messageBlocks = getAssistantMessages();
-    if(messageBlocks.length === 0) return;
+    if(messageBlocks.length === 0) {
+        console.warn("No assistant messages found to export.");
+        return;
+    }
 
     isExportInProgress = true;
+    window.lastExportStart = Date.now();
 
     try {
         let fullHtml = "";
@@ -3109,9 +3147,16 @@ function toggleSelectionModeUI() {
     }
 }
 
-function sendToBackground(htmlContent, format, customFilename = null) {
-    if (!chrome.runtime?.id) return; 
+async function sendToBackground(htmlContent, format, customFilename = null) {
+    if (!chrome.runtime?.id) {
+        console.error("Extension context invalidated. Please reload the ChatGPT tab.");
+        isExportInProgress = false;
+        activeExportBtn = null;
+        window.lastExportStart = null;
+        return;
+    }
     handleStatusUpdate("processing", format);
+    window.lastExportStart = Date.now();
     
     let pageStyles = "";
     document.querySelectorAll('style').forEach(style => {
@@ -3121,21 +3166,45 @@ function sendToBackground(htmlContent, format, customFilename = null) {
     });
     const finalHtml = pageStyles + htmlContent;
     
-    chrome.runtime.sendMessage({ 
-        action: "export", 
-        html: finalHtml, 
-        format: format, 
-        filename: customFilename, 
-        removeEmojis: globalSettings.removeEmojis, 
-        parse_latex_table: globalSettings.parseLatexTable,
-        ignoreUserPrompts: globalSettings.ignoreUserPrompts
-    });
+    try {
+        const response = await chrome.runtime.sendMessage({ 
+            action: "export", 
+            html: finalHtml, 
+            format: format, 
+            filename: customFilename, 
+            removeEmojis: globalSettings.removeEmojis, 
+            parse_latex_table: globalSettings.parseLatexTable,
+            ignoreUserPrompts: globalSettings.ignoreUserPrompts
+        });
+
+        if (response && response.success) {
+            handleStatusUpdate("success", format);
+        } else if (response && !response.success) {
+            console.error("Export failed:", response.error);
+            handleStatusUpdate("error", format);
+        }
+    } catch (err) {
+        console.error("Export communication error with background worker:", err);
+        handleStatusUpdate("error", format);
+    }
 }
 
 function handleStatusUpdate(state, format) {
     const target = activeExportBtn;
-    if (!target) return;
-    if (!chrome.runtime?.id) return;
+    if (!target) {
+        if (state === "error" || state === "success") {
+            isExportInProgress = false;
+            activeExportFormat = null;
+            window.lastExportStart = null;
+        }
+        return;
+    }
+    if (!chrome.runtime?.id) {
+        isExportInProgress = false;
+        activeExportFormat = null;
+        window.lastExportStart = null;
+        return;
+    }
 
     const isDark = document.documentElement.classList.contains('dark') || document.documentElement.classList.contains('ex-theme-dark');
     const getImgTag = (path) => `<img src="${chrome.runtime.getURL(path)}" style="width:100%; height:100%; display:block;" />`;
@@ -3194,26 +3263,31 @@ async function getRichMessageContentAsync(msgElement) {
     if (turnContainer) {
         const rawImages = Array.from(turnContainer.querySelectorAll('img[alt="Generated image"], .group\\/imagegen-image img, img[src*="files"]'));
         const seenSrcs = new Set();
-
-        for (const img of rawImages) {
-            if (img.naturalWidth < 50 || img.naturalHeight < 50) continue;
-            if (seenSrcs.has(img.src)) continue;
+        const validImgs = rawImages.filter(img => {
+            if (img.naturalWidth < 50 || img.naturalHeight < 50) return false;
+            if (seenSrcs.has(img.src)) return false;
             seenSrcs.add(img.src);
+            return true;
+        });
 
-            const imgClone = document.createElement('img');
-            const base64Data = await urlToBase64(img.src);
+        const base64Results = await Promise.all(validImgs.map(img => urlToBase64(img.src)));
+        base64Results.forEach(base64Data => {
             if (base64Data) {
+                const imgClone = document.createElement('img');
                 imgClone.src = base64Data;
                 imgClone.style.cssText = "display: block; max-width: 100%; height: auto; margin: 15px 0; border-radius: 8px; border: 1px solid #ccc;";
                 exportWrapper.appendChild(imgClone);
             }
-        }
+        });
     }
 
     const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
     if (contentNode) {
         const textClone = contentNode.cloneNode(true);
-        textClone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .sr-only, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .writing-block-table-grab-handle, .writing-block-table-grab-menu, [class*="tableFloatingUi"]').forEach(el => el.remove());
+        textClone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .sr-only, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .writing-block-table-grab-handle, .writing-block-table-grab-menu, [class*="tableFloatingUi"], [class*="Edges-"], [class*="Edges"]').forEach(el => el.remove());
+        textClone.querySelectorAll('[class*="TableFrame-"], [class*="TableViewport-"]').forEach(frame => {
+            frame.querySelectorAll('div').forEach(d => { if (!d.textContent?.trim() && !d.querySelector('table')) d.remove(); });
+        });
         cleanSourceCitations(textClone);
         normalizeCodeBlocks(textClone);
         textClone.querySelectorAll('.section-selected-active').forEach(el => el.classList.remove('section-selected-active'));
@@ -3227,7 +3301,7 @@ async function getRichMessageContentAsync(msgElement) {
 
 function normalizeCodeBlocks(root) {
     if (!root) return;
-    const containers = root.querySelectorAll('[data-markdown-copy="code-block"], [class*="CodeBlock-"], [class*="CodeSurface-"], [class*="chatgpt-code-scrollport"]');
+    const containers = root.querySelectorAll('[data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], [class*="CodeSurface-"], [class*="chatgpt-code-scrollport"]');
     const processedContainers = new Set();
 
     containers.forEach(container => {
@@ -3242,12 +3316,12 @@ function normalizeCodeBlocks(root) {
             const labelEl = header.querySelector('[class*="truncate"], [class*="capitalize"], span');
             if (labelEl) {
                 let fullTxt = labelEl.textContent.trim();
-                fullTxt = fullTxt.replace(/run$/i, '').trim();
+                fullTxt = fullTxt.replace(/Show\s*source$/i, '').replace(/run$/i, '').replace(/copy\s*code$/i, '').trim();
                 if (['plain text', 'plaintext', 'plain', 'text', 'code', 'copy'].includes(fullTxt.toLowerCase())) {
                     lang = "";
                 } else {
                     lang = fullTxt.split(/\s+/)[0];
-                    lang = lang.replace(/run$/i, '').trim();
+                    lang = lang.replace(/Show\s*source$/i, '').replace(/run$/i, '').trim();
                 }
             }
         }
@@ -3639,7 +3713,7 @@ setInterval(() => {
     if (isExportInProgress) {
         const now = Date.now();
         if (!window.lastExportStart) window.lastExportStart = now;
-        if (now - window.lastExportStart > 45000) {            
+        if (now - window.lastExportStart > 90000) {            
             console.warn("Export timed out. Resetting lock.");
             if (activeExportBtn && activeExportFormat) {
                 let originalIcon = (activeExportFormat === 'pdf') ? PDF_ICON_SVG : DOCX_ICON_SVG;
@@ -3695,7 +3769,7 @@ function findElementById(targetId) {
         if (msgId === targetId) return msg.querySelector('.markdown, [class*="MarkdownRoot"]') || msg;
         
         if (targetId.startsWith(msgId + '_')) {
-            const turnContainer = msg.closest('article') || msg.closest('.agent-turn') || msg;
+            const turnContainer = getAssistantMessageFromNode(msg) || msg.closest('[data-turn-key]') || msg.closest('article') || msg.closest('.agent-turn') || msg;
             const selectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
             for (const sec of selectables) {
                 if (getSectionId(msgId, sec) === targetId) return sec;
