@@ -5,13 +5,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             chrome.tabs.sendMessage(sender.tab.id, { action: "status_update", step: "processing" }).catch(() => {});
         }
 
-        const REMOTE_URL = "https://realprudhvi-private-exporter-server.hf.space/export";
         const PUBLIC_URL = "https://realprudhvi-chatgpt-exporter-server.hf.space/export";
+        const PRIVATE_URL = "https://realprudhvi-private-exporter-server.hf.space/export";
         const LOCAL_URL = "http://127.0.0.1:5000/export";
         const HF_TOKEN = ""; 
 
         async function executeExport() {
-            let serverUrl = REMOTE_URL;
+            let serverUrl = PUBLIC_URL;
             
             // Check if local exporter server is available (e.g. port 5000 or 7860)
             const localPorts = [5000, 7860];
@@ -32,7 +32,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             }
 
             const headers = { 'Content-Type': 'application/json' };
-            if (HF_TOKEN && serverUrl === REMOTE_URL) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
+            if (HF_TOKEN && serverUrl === PRIVATE_URL) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
 
             const payload = {
                 html: request.html,
@@ -55,13 +55,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                     body: JSON.stringify(payload)
                 });
             } catch (netErr) {
-                // If primary server failed and was used, attempt fallback to PUBLIC_URL
-                if (serverUrl === REMOTE_URL) {
-                    console.warn("Primary server fetch failed, attempting fallback to public server:", netErr);
-                    serverUrl = PUBLIC_URL;
+                // If primary public server failed and was used, attempt fallback to private server
+                if (serverUrl === PUBLIC_URL) {
+                    console.warn("Primary public server fetch failed, attempting fallback to private server:", netErr);
+                    serverUrl = PRIVATE_URL;
+                    const fallbackHeaders = { 'Content-Type': 'application/json' };
+                    if (HF_TOKEN) fallbackHeaders['Authorization'] = `Bearer ${HF_TOKEN}`;
                     response = await fetch(serverUrl, {
                         method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
+                        headers: fallbackHeaders,
                         body: JSON.stringify(payload)
                     });
                 } else {

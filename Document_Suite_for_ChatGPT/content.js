@@ -3160,9 +3160,12 @@ async function sendToBackground(htmlContent, format, customFilename = null) {
     
     let pageStyles = "";
     document.querySelectorAll('style').forEach(style => {
-        if (style.textContent && style.textContent.includes('ͼ')) {
-            pageStyles += `<style>${style.textContent}</style>`;
+        const txt = style.textContent;
+        if (!txt) return;
+        if (txt.includes('#global-export-bar') || txt.includes('.custom-local-export') || txt.includes('#export-sidebar') || txt.includes('#export-shortcut-tip')) {
+            return;
         }
+        pageStyles += `<style>${txt}</style>`;
     });
     const finalHtml = pageStyles + htmlContent;
     
@@ -3284,6 +3287,51 @@ async function getRichMessageContentAsync(msgElement) {
     const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
     if (contentNode) {
         const textClone = contentNode.cloneNode(true);
+
+        // Inline computed styles on SVGs so vector colors, fills, and fonts are preserved identically
+        try {
+            const liveSvgs = contentNode.querySelectorAll('svg');
+            const cloneSvgs = textClone.querySelectorAll('svg');
+            const svgProps = [
+                'fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap',
+                'stroke-linejoin', 'fill-opacity', 'stroke-opacity', 'opacity',
+                'font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing',
+                'text-anchor', 'text-decoration', 'rx', 'ry', 'color'
+            ];
+            for (let sIdx = 0; sIdx < liveSvgs.length && sIdx < cloneSvgs.length; sIdx++) {
+                const liveElements = [liveSvgs[sIdx], ...liveSvgs[sIdx].querySelectorAll('*')];
+                const cloneElements = [cloneSvgs[sIdx], ...cloneSvgs[sIdx].querySelectorAll('*')];
+                for (let eIdx = 0; eIdx < liveElements.length && eIdx < cloneElements.length; eIdx++) {
+                    const liveEl = liveElements[eIdx];
+                    const cloneEl = cloneElements[eIdx];
+                    if (cloneEl.tagName && cloneEl.tagName.toLowerCase() === 'style') continue;
+                    try {
+                        const computed = window.getComputedStyle(liveEl);
+                        let additions = [];
+                        svgProps.forEach(prop => {
+                            const val = computed.getPropertyValue(prop);
+                            if (val && val !== 'none' && val !== 'normal' && val !== 'auto' && !cloneEl.getAttribute(prop)) {
+                                if (!cloneEl.style.getPropertyValue(prop)) {
+                                    additions.push(`${prop}: ${val};`);
+                                }
+                            }
+                        });
+                        if (additions.length > 0) {
+                            cloneEl.style.cssText = (cloneEl.style.cssText || '') + '; ' + additions.join(' ');
+                        }
+                    } catch (err) {}
+                }
+            }
+        } catch (e) {}
+
+        // Convert interactive card pressables to divs so images & card links are preserved
+        textClone.querySelectorAll('button[data-d-component="pressable"]').forEach(btn => {
+            const div = document.createElement('div');
+            Array.from(btn.attributes).forEach(attr => div.setAttribute(attr.name, attr.value));
+            div.innerHTML = btn.innerHTML;
+            btn.parentNode.replaceChild(div, btn);
+        });
+
         textClone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .sr-only, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .writing-block-table-grab-handle, .writing-block-table-grab-menu, [class*="tableFloatingUi"], [class*="Edges-"], [class*="Edges"]').forEach(el => el.remove());
         textClone.querySelectorAll('[class*="TableFrame-"], [class*="TableViewport-"]').forEach(frame => {
             frame.querySelectorAll('div').forEach(d => { if (!d.textContent?.trim() && !d.querySelector('table')) d.remove(); });
