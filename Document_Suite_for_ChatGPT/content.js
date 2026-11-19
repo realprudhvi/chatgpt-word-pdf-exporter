@@ -60,7 +60,7 @@ const DEFAULT_STATE = {
             pdf: 'KeyP',
             select: 'KeyS'
         },
-        showTooltip: true,
+        showTooltip: false,
         enablePreview: false,
         previewInTab: false,
         removeHorizontalLines: false,
@@ -669,14 +669,38 @@ function createSidebar() {
         document.getElementById('sb-btn-add-all').addEventListener('click', handleSelectAllToggle);
         
         document.getElementById('sb-btn-reverse').addEventListener('click', () => {
-            if(isPreviewMode) return;
+            if (isPreviewMode) return;
             const activeList = lists.find(l => l.id === activeListId);
-            if (!activeList || !activeList.items.length) return;
-            let targetFolderId = selectedFolderId || (activeList.folders.length > 0 ? activeList.folders[0].id : null);
-            if (!targetFolderId) return;
-            const indices = []; const folderItems = [];
-            activeList.items.forEach((item, index) => { if (item.folderId === targetFolderId) { indices.push(index); folderItems.push(item); } });
-            if (folderItems.length > 1) { folderItems.reverse(); indices.forEach((originalIndex, i) => { activeList.items[originalIndex] = folderItems[i]; }); setActiveItems(activeList.items); updateQueueUI(); }
+            if (!activeList) return;
+            ensureListStructure(activeList);
+
+            const hasMultipleFolders = activeList.folders && activeList.folders.length > 1;
+            const hasItems = activeList.items && activeList.items.length > 0;
+
+            if (!hasMultipleFolders && !hasItems) return;
+
+            if (hasMultipleFolders) {
+                // 1. Reverse folder order in active list
+                activeList.folders.reverse();
+
+                // 2. Re-order items to match the reversed folder sequence (and reverse items within each folder)
+                const newItems = [];
+                activeList.folders.forEach(folder => {
+                    const fItems = activeList.items.filter(item => item.folderId === folder.id);
+                    fItems.reverse();
+                    newItems.push(...fItems);
+                });
+                const trackedIds = new Set(newItems.map(i => i.uniqueId));
+                const orphans = activeList.items.filter(i => !trackedIds.has(i.uniqueId));
+                activeList.items = [...newItems, ...orphans];
+            } else if (hasItems) {
+                // Single folder: reverse items inside that folder
+                activeList.items.reverse();
+            }
+
+            saveState();
+            updateQueueUI();
+            scanMessagesForCheckboxes();
         });
 
         const inputEl = document.getElementById('active-list-input');
@@ -1459,7 +1483,7 @@ async function captureSectionContent(element) {
         if (rawImg && rawImg.src) {
             const base64 = await urlToBase64(rawImg.src);
             if (base64) {
-                htmlContent = `<img src="${base64}" style="display: block; width: 100%; max-width: 600px; height: auto; margin: 10px 0; border-radius: 8px;">`;
+                htmlContent = `<img src="${base64}" style="display: block; width: 100%; max-width: 600px; height: auto; margin: 14px auto; clear: both; border-radius: 8px;">`;
                 previewText = "[Generated Image]";
             }
         }
@@ -1467,7 +1491,7 @@ async function captureSectionContent(element) {
     else if (element.tagName.toLowerCase() === 'img') {
         const base64 = await urlToBase64(element.src);
         if (base64) {
-            htmlContent = `<img src="${base64}" style="display: block; width: 100%; max-width: 600px; height: auto; margin: 10px 0;">`;
+            htmlContent = `<img src="${base64}" style="display: block; width: 100%; max-width: 600px; height: auto; margin: 14px auto; clear: both; border-radius: 8px;">`;
             previewText = "[Image]";
         }
     }
@@ -2413,71 +2437,11 @@ function addGlobalButtons() {
                 </div>
                 
                 <div class="settings-row" style="margin-bottom:12px;">
-                    <span>Show Startup Tooltip</span>
-                    <label class="switch" style="transform:scale(0.8);">
-                        <input type="checkbox" id="tooltip-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="settings-row" style="margin-bottom:8px;">
-                    <span>Enable Preview Button</span>
+                    <span style="font-weight:600;">Enable Preview Button</span>
                     <label class="switch" style="transform:scale(0.8);">
                         <input type="checkbox" id="preview-btn-toggle">
                         <span class="slider"></span>
                     </label>
-                </div>
-                
-                <div class="settings-row" style="margin-bottom:12px;">
-                    <span>Open Preview in New Tab</span>
-                    <label class="switch" style="transform:scale(0.8);">
-                        <input type="checkbox" id="preview-tab-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                
-                <div class="settings-row" style="margin-bottom:12px;">
-                    <span>Remove Horizontal Lines</span>
-                    <label class="switch" style="transform:scale(0.8);">
-                        <input type="checkbox" id="separators-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-                
-                <div class="settings-row" style="margin-bottom:12px;">
-                    <span>Remove Emojis</span>
-                    <label class="switch" style="transform:scale(0.8);">
-                        <input type="checkbox" id="emojis-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="settings-row" style="margin-bottom:12px;">
-                    <span>Convert LaTeX Arrays to DOCX Tables</span>
-                    <label class="switch" style="transform:scale(0.8);">
-                        <input type="checkbox" id="latex-table-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div class="settings-row" style="margin-bottom:12px;">
-                    <div>
-                        <span>Ignore my prompts</span>
-                        <div style="font-size:10px; opacity:0.6;">Export only ChatGPT responses</div>
-                    </div>
-                    <label class="switch" style="transform:scale(0.8); margin-top:2px;">
-                        <input type="checkbox" id="ignore-prompts-toggle">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-
-                <div style="font-size:12px; font-weight:600; opacity:0.8; margin-bottom:8px; border-top:1px solid var(--ex-border-color); padding-top:10px;">DATA MANAGEMENT</div>
-                <div class="settings-row" style="margin-bottom:8px;">
-                    <button id="export-backup-btn" style="width:100%; padding:6px; font-size:12px; background:var(--ex-item-bg); border:1px solid var(--ex-border-color); border-radius:4px; cursor:pointer; font-weight:600; color:var(--ex-text);">Export Backup (JSON)</button>
-                </div>
-                <div class="settings-row" style="margin-bottom:12px;">
-                    <button id="import-backup-btn" style="width:100%; padding:6px; font-size:12px; background:var(--ex-item-bg); border:1px solid var(--ex-border-color); border-radius:4px; cursor:pointer; font-weight:600; color:var(--ex-text);">Import Backup (JSON)</button>
-                    <input type="file" id="import-backup-input" accept=".json" style="display:none;">
                 </div>
 
                 <div style="font-size:12px; font-weight:600; opacity:0.8; margin-bottom:8px; border-top:1px solid var(--ex-border-color); padding-top:10px;">KEYBOARD SHORTCUTS (${modPrefix.trim()})</div>
@@ -2610,12 +2574,6 @@ function addGlobalButtons() {
         });
     }
 
-    const tooltipToggle = document.getElementById('tooltip-toggle');
-    if (tooltipToggle) {
-        tooltipToggle.checked = globalSettings.showTooltip;
-        tooltipToggle.addEventListener('change', (e) => { globalSettings.showTooltip = e.target.checked; saveState(); });
-    }
-
     const previewToggle = document.getElementById('preview-btn-toggle');
     if (previewToggle) {
         previewToggle.checked = globalSettings.enablePreview;
@@ -2629,123 +2587,6 @@ function addGlobalButtons() {
                 updateQueueUI();
             }
             saveState();
-        });
-    }
-
-    // Separators Toggle
-    const separatorsToggle = document.getElementById('separators-toggle');
-    if (separatorsToggle) {
-        separatorsToggle.checked = globalSettings.removeHorizontalLines;
-        separatorsToggle.addEventListener('change', (e) => {
-            globalSettings.removeHorizontalLines = e.target.checked;
-            saveState();
-        });
-    }
-
-    // Emojis Toggle
-    const emojisToggle = document.getElementById('emojis-toggle');
-    if (emojisToggle) {
-        emojisToggle.checked = globalSettings.removeEmojis;
-        emojisToggle.addEventListener('change', (e) => {
-            globalSettings.removeEmojis = e.target.checked;
-            saveState();
-        });
-    }
-
-    // Parse LaTeX Table Toggle
-    const latexTableToggle = document.getElementById('latex-table-toggle');
-    if (latexTableToggle) {
-        latexTableToggle.checked = globalSettings.parseLatexTable;
-        latexTableToggle.addEventListener('change', (e) => {
-            globalSettings.parseLatexTable = e.target.checked;
-            saveState();
-        });
-    }
-
-    // Ignore My Prompts Toggle
-    const ignorePromptsToggle = document.getElementById('ignore-prompts-toggle');
-    if (ignorePromptsToggle) {
-        ignorePromptsToggle.checked = globalSettings.ignoreUserPrompts;
-        ignorePromptsToggle.addEventListener('change', (e) => {
-            globalSettings.ignoreUserPrompts = e.target.checked;
-            saveState();
-        });
-    }
-
-    // Backup & Restore
-    const exportBackupBtn = document.getElementById('export-backup-btn');
-    if (exportBackupBtn) {
-        exportBackupBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const backupData = {
-                lists: lists,
-                activeListId: activeListId,
-                isSelectionMode: isSelectionMode,
-                isSectionSelectionEnabled: isSectionSelectionEnabled,
-                exportScopeId: exportScopeId,
-                settings: globalSettings
-            };
-            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
-            const downloadAnchorNode = document.createElement('a');
-            downloadAnchorNode.setAttribute("href", dataStr);
-            downloadAnchorNode.setAttribute("download", "chatgpt_document_suite_backup.json");
-            document.body.appendChild(downloadAnchorNode);
-            downloadAnchorNode.click();
-            downloadAnchorNode.remove();
-        });
-    }
-
-    const importBackupBtn = document.getElementById('import-backup-btn');
-    const importBackupInput = document.getElementById('import-backup-input');
-    if (importBackupBtn && importBackupInput) {
-        importBackupBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            importBackupInput.click();
-        });
-        importBackupInput.addEventListener('change', (e) => {
-            const file = e.target.files[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = (event) => {
-                try {
-                    const parsed = JSON.parse(event.target.result);
-                    if (parsed.lists && parsed.settings) {
-                        chrome.storage.local.set({
-                            lists: parsed.lists,
-                            activeListId: parsed.activeListId || parsed.lists[0]?.id || 'default',
-                            isSelectionMode: parsed.isSelectionMode || false,
-                            isSectionSelectionEnabled: parsed.isSectionSelectionEnabled || false,
-                            exportScopeId: parsed.exportScopeId || 'all',
-                            visible_settings: parsed.settings
-                        }, () => {
-                            alert("Backup imported successfully! Reloading page to apply changes...");
-                            location.reload();
-                        });
-                    } else {
-                        alert("Invalid backup file format.");
-                    }
-                } catch (err) {
-                    alert("Error parsing backup file.");
-                }
-            };
-            reader.readAsText(file);
-        });
-    }
-
-    // New Tab Preview Toggle
-    const previewTabToggle = document.getElementById('preview-tab-toggle');
-    if (previewTabToggle) {
-        previewTabToggle.checked = globalSettings.previewInTab;
-        previewTabToggle.addEventListener('change', (e) => {
-            globalSettings.previewInTab = e.target.checked;
-            saveState();
-            
-            if (isPreviewMode) {
-                isPreviewMode = false;
-                const btn = document.getElementById('btn-toggle-preview');
-                if(btn) btn.querySelector('img').src = chrome.runtime.getURL(PATH_PREVIEW_ON);
-                updateQueueUI();
-            }
         });
     }
 
@@ -3258,13 +3099,16 @@ chrome.runtime.onMessage.addListener((request) => {
 
 async function getRichMessageContentAsync(msgElement) {
     const turnContainer = getAssistantMessageFromNode(msgElement) || msgElement.closest('article') || msgElement.closest('.agent-turn') || msgElement.closest('[class^="block-"]:not([class*="writing-block"])') || msgElement.parentElement?.parentElement;
+    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
     
     const exportWrapper = document.createElement('div');
     exportWrapper.className = 'response-combined-block';
     exportWrapper.style.marginBottom = "20px";
 
     if (turnContainer) {
-        const rawImages = Array.from(turnContainer.querySelectorAll('img[alt="Generated image"], .group\\/imagegen-image img, img[src*="files"]'));
+        // Only extract images from turnContainer that are NOT already inside contentNode (avoids duplicating in-line images)
+        const rawImages = Array.from(turnContainer.querySelectorAll('img[alt="Generated image"], .group\\/imagegen-image img, img[src*="files"]'))
+            .filter(img => !contentNode || !contentNode.contains(img));
         const seenSrcs = new Set();
         const validImgs = rawImages.filter(img => {
             if (img.naturalWidth < 50 || img.naturalHeight < 50) return false;
@@ -3278,15 +3122,69 @@ async function getRichMessageContentAsync(msgElement) {
             if (base64Data) {
                 const imgClone = document.createElement('img');
                 imgClone.src = base64Data;
-                imgClone.style.cssText = "display: block; max-width: 100%; height: auto; margin: 15px 0; border-radius: 8px; border: 1px solid #ccc;";
+                imgClone.style.cssText = "display: block !important; max-width: 100% !important; height: auto !important; margin: 15px auto !important; border-radius: 8px; border: 1px solid #ccc; clear: both !important; position: static !important; float: none !important;";
                 exportWrapper.appendChild(imgClone);
             }
         });
     }
 
-    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
     if (contentNode) {
         const textClone = contentNode.cloneNode(true);
+
+        // Convert and normalize all inline/body images to base64 and ensure block display without collapsing containers
+        try {
+            const cloneImgs = Array.from(textClone.querySelectorAll('img'));
+            for (const img of cloneImgs) {
+                if (img.src && !img.src.startsWith('data:')) {
+                    try {
+                        const base64 = await urlToBase64(img.src);
+                        if (base64) img.src = base64;
+                    } catch (err) {}
+                }
+                img.style.cssText = "display: block !important; max-width: 100% !important; height: auto !important; margin: 6px auto !important; clear: both !important; position: static !important; float: none !important; border-radius: 8px;";
+                
+                // Clear any collapsing or fixed height parent wrappers and prevent margin stacking
+                let parent = img.parentElement;
+                for (let d = 0; d < 3 && parent && parent !== textClone; d++) {
+                    if (parent.style) {
+                        parent.style.height = "auto";
+                        parent.style.minHeight = "0";
+                        parent.style.maxHeight = "none";
+                        parent.style.overflow = "visible";
+                        parent.style.position = "static";
+                        parent.style.clear = "both";
+                        parent.style.float = "none";
+                        parent.style.padding = "0";
+                        parent.style.paddingBottom = "0";
+                        parent.style.margin = d === 0 ? "6px 0" : "0";
+                    }
+                    parent = parent.parentElement;
+                }
+            }
+        } catch (e) {}
+
+        // Reset DIL / ChatGPT image containers inside message body
+        textClone.querySelectorAll('[data-d-component="image"], [class*="imagegen"], [class*="MediaFrame"]').forEach(el => {
+            el.style.display = "block";
+            el.style.height = "auto";
+            el.style.minHeight = "0";
+            el.style.maxHeight = "none";
+            el.style.overflow = "visible";
+            el.style.position = "static";
+            el.style.clear = "both";
+            el.style.float = "none";
+            el.style.padding = "0";
+            el.style.paddingBottom = "0";
+            el.style.margin = "6px 0";
+        });
+
+        // Clean empty div, p, span elements that create phantom gaps (protect KaTeX/math DOM struts & lines)
+        textClone.querySelectorAll('div, p, span').forEach(el => {
+            if (el.closest('.katex, .katex-display, .math-display, [data-d-component="math"], math, [class*="katex"]')) return;
+            if (!el.textContent?.trim() && !el.querySelector('img, svg, table, iframe, canvas, hr')) {
+                el.remove();
+            }
+        });
 
         // Inline computed styles on SVGs so vector colors, fills, and fonts are preserved identically
         try {

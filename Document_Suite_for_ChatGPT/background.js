@@ -36,6 +36,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
             const payload = {
                 html: request.html,
+                filename: request.filename,
                 removeEmojis: request.removeEmojis,
                 parse_latex_table: request.parse_latex_table,
                 ignoreUserPrompts: request.ignoreUserPrompts
