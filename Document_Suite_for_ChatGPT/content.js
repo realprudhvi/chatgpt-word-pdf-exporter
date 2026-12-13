@@ -300,7 +300,22 @@ function getAssistantMessages() {
     const roleHeaders = Array.from(root.querySelectorAll('[data-conversation-role="assistant"]')).filter(isElementActive);
     if (roleHeaders.length > 0) {
         return roleHeaders.map(h => {
-            return h.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') || h.parentElement?.parentElement || h;
+            return h.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') ||
+                   h.closest('[data-ex-stable-id]') ||
+                   h.closest('[data-chatgpt-assistant-response]')?.parentElement ||
+                   h.parentElement?.parentElement ||
+                   h;
+        });
+    }
+
+    // 1b. Modern ChatGPT DIL assistant response containers without explicit role header
+    const dilResponses = Array.from(root.querySelectorAll('[data-chatgpt-assistant-response], [data-content-search-unit-key$=":assistant"]')).filter(isElementActive);
+    if (dilResponses.length > 0) {
+        return dilResponses.map(box => {
+            return box.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') ||
+                   box.closest('[data-ex-stable-id]') ||
+                   box.parentElement ||
+                   box;
         });
     }
 
@@ -317,21 +332,24 @@ function getAssistantMessages() {
     if (msgs.length > 0) return msgs;
 
     // 4. Fallback for turn containers (article, [data-testid^="conversation-turn-"], [data-turn-key])
-    const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"], [data-turn-key]')).filter(isElementActive);
+    const turns = Array.from(root.querySelectorAll('article[data-testid^="conversation-turn-"], [data-testid^="conversation-turn-"], [data-turn-key], [data-content-search-turn-key]')).filter(isElementActive);
     const assistantTurns = turns.map(turn => {
         if (turn.querySelector('[data-conversation-role="user"]') || turn.querySelector('[data-user-message-bubble]')) {
-            const asstBlock = turn.querySelector('[data-conversation-role="assistant"], [data-chatgpt-agent-turn-start], [class*="MarkdownRoot"], .markdown');
+            const asstBlock = turn.querySelector('[data-conversation-role="assistant"], [data-chatgpt-assistant-response], [data-chatgpt-agent-turn-start], [class*="MarkdownRoot"], .markdown');
             if (asstBlock) {
-                return asstBlock.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') || asstBlock.parentElement || asstBlock;
+                return asstBlock.closest('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])') ||
+                       asstBlock.closest('[data-ex-stable-id]') ||
+                       asstBlock.parentElement ||
+                       asstBlock;
             }
             return null;
         }
-        return (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-message-id]')) ? turn : null;
+        return (turn.querySelector('.markdown') || turn.querySelector('[class*="MarkdownRoot"]') || turn.querySelector('[data-response-body]') || turn.querySelector('[data-message-id]')) ? turn : null;
     }).filter(Boolean);
     if (assistantTurns.length > 0) return assistantTurns;
 
-    // 5. Fallback: all .markdown or MarkdownRoot blocks not inside a user turn
-    const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"]')).filter(isElementActive);
+    // 5. Fallback: all .markdown, MarkdownRoot, or [data-response-body] blocks not inside a user turn
+    const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"], [data-response-body]')).filter(isElementActive);
     const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-conversation-role="user"]') && !m.closest('[data-user-message-bubble]') && !m.closest('[class*="user-message"]'));
     if (filtered.length > 0) return filtered;
 
@@ -361,6 +379,25 @@ function getAssistantMessageFromNode(target) {
     if (target.closest?.('[data-message-author-role="user"], [data-conversation-role="user"], [data-user-message-bubble], [class*="user-message"]')) {
         return null;
     }
+
+    // Modern ChatGPT DIL / hashed-class DOM (`data-chatgpt-assistant-response` / `data-response-body` sibling to `data-conversation-role="assistant"`)
+    const respBox = target.closest?.('[data-chatgpt-assistant-response], [data-content-search-unit-key$=":assistant"]') ||
+                    target.closest?.('[data-response-body]')?.parentElement;
+    if (respBox) {
+        const roleHeader = respBox.querySelector?.('[data-conversation-role="assistant"], [data-chatgpt-agent-turn-start]');
+        const byRole = roleHeader?.closest?.('[class*="block-"]:not([class*="writing-block"]):not([class*="intrinsic-block"])');
+        return byRole ||
+               target.closest('[data-ex-stable-id]') ||
+               respBox.closest('[data-ex-stable-id]') ||
+               respBox.parentElement ||
+               respBox;
+    }
+
+    const directStable = target.closest?.('[data-ex-stable-id]');
+    if (directStable && !directStable.querySelector('[data-conversation-role="user"], [data-user-message-bubble]')) {
+        return directStable;
+    }
+
     return target.closest('[data-message-author-role="assistant"]') || 
            target.closest('[data-conversation-role="assistant"]') ||
            target.closest('article[data-testid^="conversation-turn-"]') || 
@@ -390,6 +427,7 @@ function findMessageToolbar(msgBlock) {
         return !!(
             el.closest?.('.markdown') ||
             el.closest?.('[class*="MarkdownRoot"]') ||
+            el.closest?.('[data-response-body]') ||
             el.closest?.('pre') ||
             el.closest?.('table')
         );
@@ -483,41 +521,88 @@ function getPreviewText(htmlContent) {
     return clean.length > 120 ? clean.substring(0, 120) + "..." : clean;
 }
 
+function hashString32(str) {
+    let hash = 0;
+    for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) - hash) + str.charCodeAt(i);
+        hash |= 0;
+    }
+    return Math.abs(hash);
+}
+
+const _itemFpCache = new WeakMap();
+function getContentFingerprint(nodeOrHtml) {
+    if (!nodeOrHtml) return "";
+    if (typeof nodeOrHtml === 'object' && _itemFpCache.has(nodeOrHtml)) {
+        return _itemFpCache.get(nodeOrHtml);
+    }
+    let root;
+    if (typeof nodeOrHtml === 'string') {
+        root = document.createElement('div');
+        root.innerHTML = nodeOrHtml;
+    } else {
+        root = nodeOrHtml.cloneNode(true);
+    }
+    root.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, svg, .section-number-badge, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar, .sr-only').forEach(el => el.remove());
+    cleanSourceCitations(root);
+    const text = (root.textContent || "").replace(/\s+/g, ' ').trim();
+    const imgs = Array.from(root.querySelectorAll('img')).map(img => {
+        const src = img.getAttribute('src') || '';
+        return src.startsWith('data:') ? '' : src;
+    }).filter(Boolean).join('|');
+    const fp = text + (imgs ? `|imgs:${imgs}` : '');
+    if (typeof nodeOrHtml === 'object') {
+        _itemFpCache.set(nodeOrHtml, fp);
+    }
+    return fp;
+}
+
 function getStableMessageId(msgElement) {
     if (msgElement.dataset.exStableId) {
         return msgElement.dataset.exStableId;
     }
 
-    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
-    const clone = contentNode.cloneNode(true);
-    
-    clone.querySelectorAll('.msg-checkbox, .custom-share-page-toolbar, button, .section-number-badge, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
-    cleanSourceCitations(clone);
-
-    const allElements = clone.querySelectorAll('*');
-    allElements.forEach(el => {
-        el.removeAttribute('class');
-        el.removeAttribute('style');
-        el.removeAttribute('data-id'); 
-    });
-    clone.removeAttribute('class');
-    clone.removeAttribute('style');
-
-    const cleanHtml = clone.outerHTML;
-    let hash = 0;
-    const str = cleanHtml; 
-    
-    for (let i = 0; i < str.length; i++) {
-        const char = str.charCodeAt(i);
-        hash = ((hash << 5) - hash) + char;
-        hash |= 0;
+    // 1. Prefer ChatGPT's immutable server-issued message/turn UUIDs so refreshes & browser restarts never drift
+    let persistentKey = msgElement.getAttribute('data-message-id');
+    if (persistentKey) {
+        persistentKey = `mid:${persistentKey}`;
+    } else {
+        const msgIdEls = Array.from(msgElement.querySelectorAll('[data-message-id]'));
+        const distinctMsgIds = [...new Set(msgIdEls.map(el => el.getAttribute('data-message-id')).filter(Boolean))];
+        if (distinctMsgIds.length === 1) persistentKey = `mid:${distinctMsgIds[0]}`;
     }
-    
-    const finalId = "msg_" + Math.abs(hash);
+
+    if (!persistentKey) {
+        const selfUnit = msgElement.getAttribute('data-content-search-unit-key') || msgElement.getAttribute('data-chatgpt-search-unit-key');
+        const unitEls = Array.from(msgElement.querySelectorAll('[data-content-search-unit-key$=":assistant"], [data-chatgpt-search-unit-key$=":assistant"]'));
+        const unitKeys = [...new Set([selfUnit, ...unitEls.map(el => el.getAttribute('data-content-search-unit-key') || el.getAttribute('data-chatgpt-search-unit-key'))].filter(k => k && k.endsWith(':assistant')))];
+        if (unitKeys.length === 1) persistentKey = `unit:${unitKeys[0]}`;
+    }
+
+    if (!persistentKey) {
+        const turnContainer = msgElement.hasAttribute('data-turn-key') ? msgElement : msgElement.closest('[data-turn-key]');
+        const turnKey = turnContainer?.getAttribute('data-turn-key');
+        if (turnKey) {
+            const assistantMsgsInTurn = getAssistantMessages().filter(m => (m.hasAttribute('data-turn-key') ? m : m.closest('[data-turn-key]')) === turnContainer);
+            const idxInTurn = Math.max(0, assistantMsgsInTurn.indexOf(msgElement));
+            persistentKey = `tk:${turnKey}:${idxInTurn}`;
+        }
+    }
+
+    if (persistentKey) {
+        const finalId = "msg_" + hashString32(persistentKey);
+        msgElement.dataset.exStableId = finalId;
+        return finalId;
+    }
+
+    // 2. Deterministic content fallback (normalized text + image srcs, avoiding volatile React/Radix attributes)
+    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"], [data-response-body], [data-chatgpt-assistant-response]') || msgElement;
+    const fp = getContentFingerprint(contentNode);
+    const finalId = "msg_" + hashString32(fp || contentNode.tagName);
     msgElement.dataset.exStableId = finalId;
     return finalId;
 }
-const SECTION_SELECTORS = 'p, pre, ul, ol, table, h1, h2, h3, h4:not([data-conversation-role]):not(.sr-only), h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], [class*="TableWrapper"], div[class*="table-wrapper"], div[class*="Box-"]:has(> svg)';
+const SECTION_SELECTORS = 'p, pre, ul, ol, table, [data-d-component="grid"], [data-d-component="image-group"], [data-d-component="image"], [data-d-component="box"][data-d-has-border], [data-d-component="code-block"], h1, h2, h3, h4:not([data-conversation-role]):not(.sr-only), h5, h6, blockquote, .katex-display, .math-display, div.overflow-x-auto, .group\\/imagegen-image, img, [data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface], [class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], [class*="TableWrapper"], div[class*="table-wrapper"], div[class*="Box-"]:has(> svg)';
 
 function cleanHtmlForPreview(rawHtml) {
     const tempDiv = document.createElement('div');
@@ -1495,7 +1580,7 @@ async function captureSectionContent(element) {
             previewText = "[Image]";
         }
     }
-    else if (element.tagName.toLowerCase() === 'table' || element.classList.contains('overflow-x-auto') || element.matches?.('[class*="TableWrapper"], div[class*="table-wrapper"]')) {
+    else if (element.tagName.toLowerCase() === 'table' || element.classList.contains('overflow-x-auto') || element.matches?.('[class*="TableWrapper"], div[class*="table-wrapper"], [data-d-component="table"]')) {
         const clone = element.cloneNode(true);
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
@@ -1520,6 +1605,20 @@ async function captureSectionContent(element) {
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, button, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
         normalizeCodeBlocks(clone);
+
+        for (const img of Array.from(clone.querySelectorAll('img'))) {
+            if (img.src && !img.src.startsWith('data:')) {
+                try {
+                    const base64 = await urlToBase64(img.src);
+                    if (base64) img.src = base64;
+                } catch (_) {}
+            }
+            if (img.closest('[data-d-component="grid"], [data-d-component="image-group"], [data-d-component="row"], [data-d-component="image"]')) {
+                img.setAttribute('data-preserve-layout', '1');
+                const container = img.closest('[data-d-component="grid"], [data-d-component="image-group"], [data-d-component="row"], [data-d-component="image"]');
+                if (container) container.setAttribute('data-preserve-layout', '1');
+            }
+        }
         
         if (clone.tagName === 'UL') {
             clone.style.listStyleType = 'disc';
@@ -1802,21 +1901,50 @@ function addCustomStyles() {
             width: 100% !important; 
         }
 
-        body.selection-active table.section-hover-active, 
-        body.selection-active table.section-selected-active { 
+        body.selection-active table:not([data-d-table-viewport] table).section-hover-active, 
+        body.selection-active table:not([data-d-table-viewport] table).section-selected-active { 
             display: table !important; 
             width: 100% !important; 
             border-collapse: separate !important; 
             margin-left: 0 !important; 
         }
 
-        /* High-visibility active and hover outlines for code blocks, tables & writing blocks */
+        body.selection-active [data-d-table-viewport]:has(> table.section-hover-active),
+        body.selection-active [data-d-table-viewport]:has(> table.section-selected-active) {
+            padding-top: 4px !important;
+            padding-bottom: 4px !important;
+        }
+
+        body.selection-active [data-d-table-viewport] table.section-hover-active,
+        body.selection-active [data-d-table-viewport] table.section-selected-active {
+            display: table !important;
+            border-collapse: separate !important;
+        }
+
+        body.selection-active table.section-selected-active {
+            position: relative !important;
+            outline: 2px dashed var(--ex-active-border) !important;
+            outline-offset: 3px !important;
+            box-shadow: none !important;
+        }
+
+        body.selection-active table.section-hover-active {
+            outline: 2px solid var(--ex-section-border) !important;
+            outline-offset: 3px !important;
+        }
+
+        /* High-visibility active and hover outlines for code blocks, DIL groups & writing blocks */
         body.selection-active [class*="CodeSurface"].section-selected-active,
         body.selection-active [data-markdown-copy="code-block"].section-selected-active,
+        body.selection-active [data-d-component="code-block"].section-selected-active,
         body.selection-active [class*="CodeBlock-"].section-selected-active,
         body.selection-active pre.section-selected-active,
         body.selection-active [data-testid="chatgpt-writing-block"].section-selected-active,
         body.selection-active [class*="writing-block-surface"].section-selected-active,
+        body.selection-active [data-d-component="grid"].section-selected-active,
+        body.selection-active [data-d-component="image-group"].section-selected-active,
+        body.selection-active [data-d-component="image"].section-selected-active,
+        body.selection-active [data-d-component="box"][data-d-has-border].section-selected-active,
         body.selection-active [class*="TableWrapper"].section-selected-active,
         body.selection-active div[class*="table-wrapper"].section-selected-active {
             position: relative !important;
@@ -1827,10 +1955,15 @@ function addCustomStyles() {
 
         body.selection-active [class*="CodeSurface"].section-hover-active,
         body.selection-active [data-markdown-copy="code-block"].section-hover-active,
+        body.selection-active [data-d-component="code-block"].section-hover-active,
         body.selection-active [class*="CodeBlock-"].section-hover-active,
         body.selection-active pre.section-hover-active,
         body.selection-active [data-testid="chatgpt-writing-block"].section-hover-active,
         body.selection-active [class*="writing-block-surface"].section-hover-active,
+        body.selection-active [data-d-component="grid"].section-hover-active,
+        body.selection-active [data-d-component="image-group"].section-hover-active,
+        body.selection-active [data-d-component="image"].section-hover-active,
+        body.selection-active [data-d-component="box"][data-d-has-border].section-hover-active,
         body.selection-active [class*="TableWrapper"].section-hover-active,
         body.selection-active div[class*="table-wrapper"].section-hover-active {
             outline: 2px solid var(--ex-section-border) !important;
@@ -1838,14 +1971,14 @@ function addCustomStyles() {
         }
 
         /* High-visibility active and hover styling for text elements */
-        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6, [class*="TableWrapper"], div[class*="table-wrapper"]).section-hover-active { 
+        body.selection-active :is(p, blockquote, ul, ol, h1, h2, h3, h4, h5, h6, [data-d-component="grid"], [data-d-component="image-group"], [data-d-component="box"][data-d-has-border], [class*="TableWrapper"], div[class*="table-wrapper"]).section-hover-active { 
             position: relative !important; 
             box-sizing: border-box !important; 
             background-color: var(--ex-section-hover) !important;
             box-shadow: inset 2px 0 0 var(--ex-section-border) !important;
         }
 
-        body.selection-active :is(p, blockquote, table, ul, ol, h1, h2, h3, h4, h5, h6, [class*="TableWrapper"], div[class*="table-wrapper"]).section-selected-active { 
+        body.selection-active :is(p, blockquote, ul, ol, h1, h2, h3, h4, h5, h6, [data-d-component="grid"], [data-d-component="image-group"], [data-d-component="box"][data-d-has-border], [class*="TableWrapper"], div[class*="table-wrapper"]).section-selected-active { 
             position: relative !important; 
             box-sizing: border-box !important; 
             background-color: var(--ex-section-hover) !important;
@@ -1925,14 +2058,46 @@ function addCustomStyles() {
             box-shadow: 0 2px 6px rgba(0,0,0,0.5) !important;
         }
 
-        /* Table badge: placed inside top-left corner so overflow-x doesn't clip */
-        body.selection-active table > .section-number-badge,
-        body.selection-active [class*="TableWrapper"] > .section-number-badge,
-        body.selection-active div[class*="table-wrapper"] > .section-number-badge {
-            top: 8px !important;
-            left: 8px !important;
+        /* Grid, Image Group & Bordered DIL Card badges: straddle top-left border */
+        body.selection-active .table-block-badge,
+        body.selection-active [data-d-component="grid"] > .section-number-badge,
+        body.selection-active [data-d-component="image-group"] > .section-number-badge,
+        body.selection-active [data-d-component="image"] > .section-number-badge,
+        body.selection-active [data-d-component="box"][data-d-has-border] > .section-number-badge {
+            top: -12px !important;
+            left: 12px !important;
+            right: auto !important;
             transform: none !important;
-            z-index: 1000 !important;
+            z-index: 99999 !important;
+        }
+
+        /* Tight <table> badge: sits right beside the top-left corner of the table border (falls back to .badge-clamp-left if clipped) */
+        body.selection-active .direct-table-badge,
+        body.selection-active table > .section-number-badge {
+            top: 6px !important;
+            left: -40px !important;
+            right: auto !important;
+            transform: none !important;
+            z-index: 99999 !important;
+        }
+
+        /* Scroll-clipped table wrappers: keep inside top-left so overflow-x:auto does not clip */
+        body.selection-active .overflow-table-badge,
+        body.selection-active [class*="TableWrapper"] > .section-number-badge,
+        body.selection-active div[class*="table-wrapper"] > .section-number-badge,
+        body.selection-active div.overflow-x-auto > .section-number-badge {
+            top: 8px !important;
+            left: 10px !important;
+            right: auto !important;
+            transform: none !important;
+            z-index: 99999 !important;
+        }
+
+        body.selection-active .section-number-badge.badge-clamp-left {
+            top: 4px !important;
+            left: 6px !important;
+            transform: none !important;
+            z-index: 99999 !important;
         }
 
         .switch { position: relative; display: inline-block; width: 34px; height: 18px; }
@@ -2143,11 +2308,15 @@ function getSectionId(parentMsgId, sectionElement) {
     const isTable = sectionElement.tagName.toLowerCase() === 'table' || sectionElement.matches?.('[class*="TableWrapper"], div[class*="table-wrapper"]');
     if (isTable) tag = 'table';
     if (sectionElement.classList.contains('group/imagegen-image')) tag = "gen-img";
+    if (sectionElement.matches?.('[data-d-component="grid"]')) tag = 'dil-grid';
+    else if (sectionElement.matches?.('[data-d-component="image-group"]')) tag = 'dil-image-group';
+    else if (sectionElement.matches?.('[data-d-component="box"][data-d-has-border]')) tag = 'dil-box';
+    else if (sectionElement.matches?.('[data-d-component="image"]')) tag = 'dil-image';
 
     const isWritingBlock = sectionElement.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]');
     if (isWritingBlock) tag = 'writing-block';
 
-    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], pre');
+    const isCodeBlock = sectionElement.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [data-d-component="code-block"], [class*="CodeBlock-"], pre');
     if (isCodeBlock) tag = 'code-block';
 
     let uniqueSuffix = "";
@@ -2170,7 +2339,7 @@ function getSectionId(parentMsgId, sectionElement) {
         uniqueSuffix = "wb_" + text.replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
     }
     else if (tag === 'code-block') {
-        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [class*="CodeBlock-"], pre';
+        const selector = '[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-code-block="true"], [data-d-component="code-block"], [class*="CodeBlock-"], pre';
         const allCode = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
         globalIndex = allCode.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
         if (globalIndex !== -1) canonicalElement = allCode[globalIndex];
@@ -2188,6 +2357,20 @@ function getSectionId(parentMsgId, sectionElement) {
         clone.querySelectorAll('.section-number-badge, .msg-checkbox, .custom-export-buttons, .custom-local-export-wrapper, .custom-export-toolbar').forEach(el => el.remove());
         cleanSourceCitations(clone);
         uniqueSuffix = (clone.textContent || "").replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
+    }
+    else if (tag === 'dil-grid' || tag === 'dil-image-group' || tag === 'dil-box' || tag === 'dil-image') {
+        const dilMap = {
+            'dil-grid': '[data-d-component="grid"]',
+            'dil-image-group': '[data-d-component="image-group"]',
+            'dil-box': '[data-d-component="box"][data-d-has-border]',
+            'dil-image': '[data-d-component="image"]'
+        };
+        const selector = dilMap[tag];
+        const allDil = Array.from(turnContainer.querySelectorAll(selector)).filter(el => !el.parentElement?.closest(selector));
+        globalIndex = allDil.findIndex(el => el === sectionElement || el.contains(sectionElement) || sectionElement.contains(el));
+        if (globalIndex !== -1) canonicalElement = allDil[globalIndex];
+        const txt = (canonicalElement.textContent || '').replace(/\s+/g, '').replace(/\W/g, '').substring(0, 10);
+        uniqueSuffix = txt || `${tag.replace('-', '_')}_${globalIndex}`;
     }
     else {
         let selector = tag;
@@ -2272,13 +2455,27 @@ function updateSectionVisuals() {
                     let extraCls = '';
                     if (block.classList.contains('group/imagegen-image')) extraCls = ' generated-image-badge';
                     else if (block.matches?.('[data-testid="chatgpt-writing-block"], .group\\/writing-block-surface, [class*="writing-block-surface"], [data-oai-writing-block-surface]')) extraCls = ' writing-block-badge';
-                    else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
+                    else if (block.matches?.('[class*="CodeSurface"], [data-markdown-copy="code-block"], [data-d-component="code-block"], [class*="CodeBlock-"], pre')) extraCls = ' code-block-badge';
+                    else if (block.matches?.('[data-d-component="grid"], [data-d-component="image-group"], [data-d-component="image"], [data-d-component="box"][data-d-has-border]')) extraCls = ' table-block-badge';
+                    else if (block.matches?.('[class*="TableWrapper"], div[class*="table-wrapper"], div.overflow-x-auto')) extraCls = ' overflow-table-badge';
+                    else if (block.tagName === 'TABLE') extraCls = ' direct-table-badge';
                     badge.className = 'section-number-badge' + extraCls;
-                    if (block.classList.contains('group/imagegen-image') || extraCls.includes('code-block-badge') || extraCls.includes('writing-block-badge')) {
+                    if (block.classList.contains('group/imagegen-image') || extraCls.includes('code-block-badge') || extraCls.includes('writing-block-badge') || extraCls.includes('table-block-badge') || extraCls.includes('overflow-table-badge') || extraCls.includes('direct-table-badge')) {
                         block.appendChild(badge);
                     } else {
                         block.insertBefore(badge, block.firstChild);
                     }
+                }
+                if (!badge.classList.contains('table-block-badge') && !badge.classList.contains('overflow-table-badge') && !badge.classList.contains('code-block-badge') && !badge.classList.contains('writing-block-badge') && !badge.classList.contains('generated-image-badge')) {
+                    const rect = block.getBoundingClientRect();
+                    let clampLeft = rect.left < 38;
+                    if (!clampLeft && badge.classList.contains('direct-table-badge')) {
+                        const scrollVp = block.closest('[data-d-table-viewport], div.overflow-x-auto');
+                        if (scrollVp && (rect.left - scrollVp.getBoundingClientRect().left) < 38) {
+                            clampLeft = true;
+                        }
+                    }
+                    badge.classList.toggle('badge-clamp-left', clampLeft);
                 }
                 if (badge.innerText !== badgeText) badge.innerText = badgeText;
             } else {
@@ -2288,11 +2485,148 @@ function updateSectionVisuals() {
     });
 }
 
+let _lastReconcileKey = "";
+function reconcileStoredSectionIds(messageBlocks) {
+    if (!lists || lists.length === 0 || !messageBlocks || messageBlocks.length === 0) return false;
+    const activeList = lists.find(l => l.id === activeListId) || lists[0];
+    if (!activeList || !activeList.items || activeList.items.length === 0) return false;
+
+    const liveMsgIds = new Set();
+    const liveSecIds = new Set();
+    const msgEntries = [];
+    const secEntries = [];
+
+    messageBlocks.forEach(msg => {
+        const msgId = getStableMessageId(msg);
+        liveMsgIds.add(msgId);
+        msgEntries.push({ msg, msgId });
+
+        const turnContainer = getAssistantMessageFromNode(msg) || msg.closest('[data-turn-key]') || msg.closest('article') || msg.closest('.agent-turn') || msg;
+        const allSelectables = Array.from(turnContainer.querySelectorAll(SECTION_SELECTORS));
+        const validSelectables = allSelectables.filter(el =>
+            !isNestedInList(el, allSelectables) &&
+            !el.classList.contains('sr-only') &&
+            el.innerText.trim() !== "ChatGPT said:"
+        );
+        validSelectables.forEach(block => {
+            const secId = getSectionId(msgId, block);
+            if (secId) {
+                liveSecIds.add(secId);
+                secEntries.push({ block, secId, msgId });
+            }
+        });
+    });
+
+    const reconcileKey = `${location.href}|${liveMsgIds.size}|${liveSecIds.size}|${activeList.items.map(i => i.uniqueId).join(',')}`;
+    if (reconcileKey === _lastReconcileKey) return false;
+    _lastReconcileKey = reconcileKey;
+
+    const hasDupIds = new Set(activeList.items.map(i => i.uniqueId)).size !== activeList.items.length;
+    const hasUnmatched = activeList.items.some(i => !liveMsgIds.has(i.uniqueId) && !liveSecIds.has(i.uniqueId));
+    if (!hasDupIds && !hasUnmatched) return false;
+
+    let changed = false;
+
+    if (hasUnmatched) {
+        const getSuffix = (id) => {
+            const secondUnderscore = id.indexOf('_', 4);
+            return secondUnderscore > -1 ? id.slice(secondUnderscore) : '';
+        };
+        const getImgSuffix = (id) => {
+            const m = id.match(/_(gen-img_gen_\d+|dil-image_[^_]+_.*|img_\d+_img_\d+)$/);
+            return m ? m[1] : '';
+        };
+
+        const msgFpMap = new Map();
+        const secFpMap = new Map();
+        const secImgSuffixMap = new Map();
+
+        msgEntries.forEach(({ msg, msgId }) => {
+            const contentNode = msg.querySelector('.markdown, [class*="MarkdownRoot"], [data-response-body], [data-chatgpt-assistant-response]') || msg;
+            const fp = getContentFingerprint(contentNode);
+            if (fp && fp.length >= 12) {
+                if (!msgFpMap.has(fp)) msgFpMap.set(fp, []);
+                msgFpMap.get(fp).push(msgId);
+            }
+        });
+
+        secEntries.forEach(({ block, secId }) => {
+            const fp = getContentFingerprint(block);
+            const suffix = getSuffix(secId);
+            if (fp && fp.length >= 12) {
+                if (!secFpMap.has(fp)) secFpMap.set(fp, []);
+                secFpMap.get(fp).push({ secId, suffix });
+            }
+            const imgSuf = getImgSuffix(secId);
+            if (imgSuf) {
+                if (!secImgSuffixMap.has(imgSuf)) secImgSuffixMap.set(imgSuf, []);
+                secImgSuffixMap.get(imgSuf).push(secId);
+            }
+        });
+
+        activeList.items.forEach(item => {
+            if (!item.uniqueId || liveMsgIds.has(item.uniqueId) || liveSecIds.has(item.uniqueId)) return;
+            const suffix = getSuffix(item.uniqueId);
+            const isSectionItem = !!suffix;
+
+            if (!isSectionItem) {
+                const fp = item.html ? getContentFingerprint(item.html) : '';
+                const matches = fp ? (msgFpMap.get(fp) || []) : [];
+                if (matches.length === 1) {
+                    item.uniqueId = matches[0];
+                    changed = true;
+                }
+                return;
+            }
+
+            const fp = item.html ? getContentFingerprint(item.html) : '';
+            const matches = fp ? (secFpMap.get(fp) || []) : [];
+            if (matches.length === 1) {
+                item.uniqueId = matches[0].secId;
+                changed = true;
+            } else if (matches.length > 1) {
+                const exactSuffixMatches = matches.filter(m => m.suffix === suffix);
+                if (exactSuffixMatches.length === 1) {
+                    item.uniqueId = exactSuffixMatches[0].secId;
+                    changed = true;
+                }
+            } else if (!fp) {
+                const imgSuf = getImgSuffix(item.uniqueId);
+                const imgMatches = imgSuf ? (secImgSuffixMap.get(imgSuf) || []) : [];
+                if (imgMatches.length === 1) {
+                    item.uniqueId = imgMatches[0];
+                    changed = true;
+                }
+            }
+        });
+    }
+
+    const seen = new Set();
+    const deduped = [];
+    for (const item of activeList.items) {
+        if (seen.has(item.uniqueId)) {
+            changed = true;
+            continue;
+        }
+        seen.add(item.uniqueId);
+        deduped.push(item);
+    }
+
+    if (changed) {
+        activeList.items = deduped;
+        _lastReconcileKey = `${location.href}|${liveMsgIds.size}|${liveSecIds.size}|${activeList.items.map(i => i.uniqueId).join(',')}`;
+        saveState();
+        updateQueueUI();
+    }
+    return changed;
+}
+
 function scanMessagesForCheckboxes() {
     let activeList = lists.find(l => l.id === activeListId);
     if (!activeList && lists.length > 0) activeList = lists[0];
 
     const messageBlocks = getAssistantMessages();
+    reconcileStoredSectionIds(messageBlocks);
     const currentItems = activeList ? activeList.items : [];
     
     
@@ -3099,7 +3433,7 @@ chrome.runtime.onMessage.addListener((request) => {
 
 async function getRichMessageContentAsync(msgElement) {
     const turnContainer = getAssistantMessageFromNode(msgElement) || msgElement.closest('article') || msgElement.closest('.agent-turn') || msgElement.closest('[class^="block-"]:not([class*="writing-block"])') || msgElement.parentElement?.parentElement;
-    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"]') || msgElement;
+    const contentNode = msgElement.querySelector('.markdown, [class*="MarkdownRoot"], [data-response-body], [data-chatgpt-assistant-response]') || msgElement;
     
     const exportWrapper = document.createElement('div');
     exportWrapper.className = 'response-combined-block';
@@ -3141,6 +3475,14 @@ async function getRichMessageContentAsync(msgElement) {
                         if (base64) img.src = base64;
                     } catch (err) {}
                 }
+                const preservedLayout = img.closest('[data-d-component="grid"], [data-d-component="image-group"], [data-d-component="row"]');
+                if (preservedLayout) {
+                    img.setAttribute('data-preserve-layout', '1');
+                    preservedLayout.setAttribute('data-preserve-layout', '1');
+                    const imgBox = img.closest('[data-d-component="image"]');
+                    if (imgBox) imgBox.setAttribute('data-preserve-layout', '1');
+                    continue;
+                }
                 img.style.cssText = "display: block !important; max-width: 100% !important; height: auto !important; margin: 6px auto !important; clear: both !important; position: static !important; float: none !important; border-radius: 8px;";
                 
                 // Clear any collapsing or fixed height parent wrappers and prevent margin stacking
@@ -3163,8 +3505,9 @@ async function getRichMessageContentAsync(msgElement) {
             }
         } catch (e) {}
 
-        // Reset DIL / ChatGPT image containers inside message body
+        // Reset non-grid DIL / ChatGPT image containers inside message body
         textClone.querySelectorAll('[data-d-component="image"], [class*="imagegen"], [class*="MediaFrame"]').forEach(el => {
+            if (el.getAttribute('data-preserve-layout') === '1' || el.closest('[data-preserve-layout="1"]')) return;
             el.style.display = "block";
             el.style.height = "auto";
             el.style.minHeight = "0";
@@ -3712,7 +4055,7 @@ function findElementById(targetId) {
     for (const msg of messages) {
         const msgId = getStableMessageId(msg);
         
-        if (msgId === targetId) return msg.querySelector('.markdown, [class*="MarkdownRoot"]') || msg;
+        if (msgId === targetId) return msg.querySelector('.markdown, [class*="MarkdownRoot"], [data-response-body], [data-chatgpt-assistant-response]') || msg;
         
         if (targetId.startsWith(msgId + '_')) {
             const turnContainer = getAssistantMessageFromNode(msg) || msg.closest('[data-turn-key]') || msg.closest('article') || msg.closest('.agent-turn') || msg;
