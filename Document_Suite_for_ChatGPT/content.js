@@ -293,6 +293,8 @@ function isElementActive(el) {
     return true;
 }
 
+const USER_MSG_SELECTOR = '[data-message-author-role="user"], [data-conversation-role="user"], [data-user-message-bubble], .user-message, [class~="group/user-message"], [class^="user-message-"], [class*=" user-message-"]';
+
 function getAssistantMessages() {
     const root = getActiveConversationRoot();
 
@@ -350,7 +352,7 @@ function getAssistantMessages() {
 
     // 5. Fallback: all .markdown, MarkdownRoot, or [data-response-body] blocks not inside a user turn
     const markdowns = Array.from(root.querySelectorAll('.markdown, [class*="MarkdownRoot"], [data-response-body]')).filter(isElementActive);
-    const filtered = markdowns.filter(m => !m.closest('[data-message-author-role="user"]') && !m.closest('[data-conversation-role="user"]') && !m.closest('[data-user-message-bubble]') && !m.closest('[class*="user-message"]'));
+    const filtered = markdowns.filter(m => !m.closest(USER_MSG_SELECTOR));
     if (filtered.length > 0) return filtered;
 
     return [];
@@ -362,11 +364,11 @@ function getUserMessages() {
     if (bubbles.length > 0) return bubbles;
     let roles = Array.from(root.querySelectorAll('[data-conversation-role="user"]')).filter(isElementActive);
     if (roles.length > 0) {
-        return roles.map(h => h.closest('[class*="group/user-message"]') || h.closest('[class*="block-"]') || h.parentElement || h);
+        return roles.map(h => h.closest('[class~="group/user-message"]') || h.closest('[class*="block-"]') || h.parentElement || h);
     }
     let msgs = Array.from(root.querySelectorAll('[data-message-author-role="user"]')).filter(isElementActive);
     if (msgs.length > 0) return msgs;
-    return Array.from(root.querySelectorAll('.user-message, [class*="user-message"]')).filter(isElementActive);
+    return Array.from(root.querySelectorAll('.user-message, [class~="group/user-message"], [class^="user-message-"], [class*=" user-message-"]')).filter(isElementActive);
 }
 
 function escapeHtml(str) {
@@ -376,7 +378,7 @@ function escapeHtml(str) {
 
 function getAssistantMessageFromNode(target) {
     if (!target) return null;
-    if (target.closest?.('[data-message-author-role="user"], [data-conversation-role="user"], [data-user-message-bubble], [class*="user-message"]')) {
+    if (target.closest?.(USER_MSG_SELECTOR)) {
         return null;
     }
 
@@ -413,11 +415,7 @@ function findMessageToolbar(msgBlock) {
     const isUserContainer = (el) => {
         if (!el) return false;
         return !!(
-            el.closest?.('[data-message-author-role="user"]') ||
-            el.closest?.('[data-conversation-role="user"]') ||
-            el.closest?.('[data-user-message-bubble]') ||
-            el.closest?.('[class*="user-message"]') ||
-            el.closest?.('[class*="group/user-message"]') ||
+            el.closest?.(USER_MSG_SELECTOR) ||
             el.querySelector?.('button[aria-label="Copy message"]')
         );
     };
@@ -563,12 +561,12 @@ function getStableMessageId(msgElement) {
     }
 
     // 1. Prefer ChatGPT's immutable server-issued message/turn UUIDs so refreshes & browser restarts never drift
-    let persistentKey = msgElement.getAttribute('data-message-id');
+    let persistentKey = msgElement.getAttribute('data-message-id') || msgElement.getAttribute('data-response-body') || msgElement.getAttribute('data-chatgpt-selection-message-id') || msgElement.getAttribute('data-dil-message-id');
     if (persistentKey) {
         persistentKey = `mid:${persistentKey}`;
     } else {
-        const msgIdEls = Array.from(msgElement.querySelectorAll('[data-message-id]'));
-        const distinctMsgIds = [...new Set(msgIdEls.map(el => el.getAttribute('data-message-id')).filter(Boolean))];
+        const msgIdEls = Array.from(msgElement.querySelectorAll('[data-message-id], [data-response-body], [data-chatgpt-selection-message-id], [data-dil-message-id]'));
+        const distinctMsgIds = [...new Set(msgIdEls.map(el => el.getAttribute('data-message-id') || el.getAttribute('data-response-body') || el.getAttribute('data-chatgpt-selection-message-id') || el.getAttribute('data-dil-message-id')).filter(Boolean))];
         if (distinctMsgIds.length === 1) persistentKey = `mid:${distinctMsgIds[0]}`;
     }
 
